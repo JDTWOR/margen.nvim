@@ -579,6 +579,49 @@ test("el PDF lleva cada nota junto a su párrafo y escapa el texto", function()
   has("<hr>")
 end)
 
+test("títulos e imágenes siguen en su sitio al bajar fila a fila", function()
+  local image = require("margen.image")
+  local supported, title, picture, sync = image.supported, image.title, image.picture, image.sync
+  image.supported = function()
+    return true
+  end
+  image.sync = function() end
+  image.title = function(_, rows)
+    return { path = "x", cols = 5, rows = rows }
+  end
+  image.picture = function()
+    return { path = "y", cols = 30, rows = 12 }
+  end
+  local lines = { "# T", "", "Uno.", ">> n", "", "## Dos", "", "![[foto.png]]", "", "Tres.", ">> n", "", "Cuatro." }
+  for i = 1, 60 do
+    vim.list_extend(lines, { "", "Relleno " .. i })
+  end
+  vim.fn.writefile({ "" }, tmp .. "/foto.png")
+  local page = open("baja.margen", lines)
+  local wrong, checked = {}, 0
+  vim.cmd("normal! gg0")
+  for step = 1, 45 do
+    vim.cmd("redraw")
+    local view = vim.fn.winsaveview()
+    view.row = vim.fn.getwininfo(page.win)[1].winrow
+    -- Distancias fijas: 3 + 1 filas del título, 1 + 1, 2 + 1, 12 + 1 y 1 + 1.
+    local rows = {}
+    for _, line in ipairs({ 1, 3, 6, 8, 10, 13 }) do
+      rows[#rows + 1] = page_module.row_of(page, line, view) or false -- Muy lejos.
+    end
+    for i, gap in ipairs({ 4, 2, 3, 13, 2 }) do
+      checked = checked + (rows[i] and rows[i + 1] and 1 or 0)
+      if rows[i] and rows[i + 1] and rows[i + 1] - rows[i] ~= gap then
+        wrong[#wrong + 1] = { step, i, rows[i + 1] - rows[i], view.topline, view.topfill }
+      end
+    end
+    vim.cmd("normal! " .. vim.keycode("<C-e>"))
+  end
+  image.supported, image.title, image.picture, image.sync = supported, title, picture, sync
+  eq({}, wrong)
+  assert(checked > 150, checked)
+end)
+
 vim.fn.delete(tmp, "rf")
 print(("%d bien, %d mal"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

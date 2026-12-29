@@ -447,7 +447,9 @@ function M.row_of(page, line, view)
   if line > view.topline and page.doc.is_note[view.topline] then
     -- `screenpos()` se equivoca si la primera línea está oculta y tiene líneas
     -- virtuales encima; la altura acumulada no.
-    return api.nvim_win_text_height(win, { start_row = view.topline - 1, end_row = line - 2 }).all
+    local range = { start_row = view.topline - 1, start_vcol = 0, end_row = line - 2 }
+    local above = { start_row = line - 1, end_row = line - 1 }
+    return view.topfill + api.nvim_win_text_height(win, range).all + api.nvim_win_text_height(win, above).fill
   end
   if line >= view.topline then
     local spot = vim.fn.screenpos(win, line, 1)
@@ -459,7 +461,11 @@ function M.row_of(page, line, view)
   if line == view.topline then
     return view.topfill - hidden
   elseif line < view.topline and view.topline - line <= FAR then
-    local height = api.nvim_win_text_height(win, { start_row = line - 1, end_row = view.topline - 2 }).all
+    -- `start_vcol` deja fuera el hueco que haya sobre la propia línea. El que hay
+    -- sobre la primera visible cuenta entero, menos lo que aún se ve.
+    local range = { start_row = line - 1, start_vcol = 0, end_row = view.topline - 2 }
+    local top = { start_row = view.topline - 1, end_row = view.topline - 1 }
+    local height = api.nvim_win_text_height(win, range).all + api.nvim_win_text_height(win, top).fill
     return view.topfill - height - hidden
   end
 end
