@@ -239,6 +239,8 @@ test("sin sitio, la nota queda debajo del párrafo", function()
   assert(win.width >= 60)
   for _, columns in ipairs({ 30, 70, 101, 103, 200, 140 }) do
     vim.o.columns = columns
+    -- Como en un cambio de tamaño real. Neovim 0.12 se cae si se encadenan sin esto.
+    settle()
     page_module.update()
     page_module.draw()
     note_module.open():close()
