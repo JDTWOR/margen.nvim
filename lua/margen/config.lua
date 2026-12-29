@@ -3,6 +3,7 @@ local M = {}
 M.defaults = {
   -- Carpeta de tus notas. La usan `:Margen nueva` y `:Margen notas`.
   vault = nil,
+  daily = { folder = "diario" }, -- Dentro de `vault`.
   page = { width = 66 },
   margin = { width = 34 },
   title = { font = "Noto Serif Display", weight = "bold" }, -- Se busca con fc-match.

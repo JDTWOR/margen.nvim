@@ -359,6 +359,33 @@ test("gd llega al título enlazado", function()
   eq(5, vim.api.nvim_win_get_cursor(0)[1])
 end)
 
+test("apuntar deja la idea en la hoja de hoy y el contexto al margen", function()
+  local dir = vault_with({ ["a.margen"] = { "x" } })
+  local daily = require("margen.daily")
+  local notify = vim.notify
+  vim.notify = function() end
+  local path = daily.sheet()
+  eq("Martes 29 de diciembre", select(2, daily.sheet(os.time({ year = 2026, month = 12, day = 29 }))))
+  eq(dir .. "/diario/", path:sub(1, #dir + 8))
+  daily.jot("primera", "main.rs:4")
+  local lines = vim.fn.readfile(path)
+  eq("primera", lines[3])
+  assert(lines[4]:match("^>> %d%d:%d%d · main%.rs:4$"), lines[4])
+  -- Abierta y sin cambios se guarda; a medio escribir, solo se añade.
+  vim.cmd.edit(path)
+  settle()
+  daily.jot("segunda")
+  eq("segunda", vim.fn.readfile(path)[6])
+  eq(false, vim.bo.modified)
+  vim.api.nvim_buf_set_lines(0, 2, 3, false, { "a medias" })
+  daily.jot("tercera")
+  vim.notify = notify
+  eq(true, vim.bo.modified)
+  eq("tercera", buffer()[9])
+  eq("primera", vim.fn.readfile(path)[3])
+  vim.cmd("silent write")
+end)
+
 test("una nota lejana no obliga a medir toda la hoja", function()
   local lines = { "# Larga", "", "Aquí.", ">> lejana", "" }
   for i = 1, 1500 do

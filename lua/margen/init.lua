@@ -35,6 +35,22 @@ M.commands = {
       end
     end)
   end,
+  hoy = function()
+    require("margen.daily").open()
+  end,
+  apunta = function(args)
+    -- Se mira ahora: al escribir la idea, el buffer actual es otro.
+    local file = vim.bo.buftype == "" and vim.fn.expand("%:t") or ""
+    local context = file ~= "" and file .. ":" .. vim.fn.line(".") or ""
+    if args ~= "" then
+      return require("margen.daily").jot(args, context)
+    end
+    vim.ui.input({ prompt = "Apunta: " }, function(idea)
+      if idea then
+        require("margen.daily").jot(idea, context)
+      end
+    end)
+  end,
   buscar = function(args)
     require("margen.vault").search(args)
   end,
