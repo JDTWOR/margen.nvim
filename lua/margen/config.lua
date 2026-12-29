@@ -1,0 +1,22 @@
+local M = {}
+
+M.defaults = {
+  -- Carpeta de tus notas. La usan `:Margen nueva` y `:Margen notas`.
+  vault = nil,
+  page = { width = 66 },
+  margin = { width = 34 },
+  title = { font = "Noto Serif Display", weight = "bold" }, -- Se busca con fc-match.
+  images = { enabled = "auto", max_rows = 12 },
+  keys = {
+    margin = "<Tab>", -- En modo normal: ir al margen y volver.
+    margin_insert = "<M-m>", -- Lo mismo sin dejar de escribir.
+  },
+}
+
+M.options = vim.deepcopy(M.defaults)
+
+function M.setup(opts)
+  M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
+end
+
+return M
