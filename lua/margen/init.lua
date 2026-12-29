@@ -122,13 +122,19 @@ function M.attach(buf)
     require("margen.note").open()
   end, "escribir al lado")
   map("n", "gd", page.follow, "abrir enlace")
+  map("n", keys.toggle, page.enter, "marcar la tarea o abrir el enlace")
+  local list = require("margen.list")
+  map("i", "<CR>", list.enter, "seguir la lista")
+  map("n", "o", list.below, "seguir la lista", { expr = true })
   -- Un párrafo es una sola línea: j y k se mueven por lo que ves.
   for _, key in ipairs({ "j", "k" }) do
     map({ "n", "x" }, key, "v:count == 0 ? 'g" .. key .. "' : '" .. key .. "'", "línea visible", { expr = true })
   end
   vim.bo[buf].textwidth = 0
   vim.bo[buf].formatlistpat = [[^\s*\%(\d\+[.)]\|[-*+]\)\s\+]]
-  vim.bo[buf].comments = "b:-,b:*,b:+"
+  vim.bo[buf].autoindent = true
+  -- Las listas las sigue `margen.list`, que también entiende tareas y números.
+  vim.bo[buf].comments = ""
   pcall(vim.treesitter.start, buf, "markdown")
   require("margen.lsp").attach(buf)
   local group = api.nvim_create_augroup("margen.buffer." .. buf, {})

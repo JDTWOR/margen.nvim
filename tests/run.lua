@@ -333,6 +333,20 @@ test("completa hojas, títulos e imágenes", function()
   eq("Dueños", symbols[1].children[1].name)
 end)
 
+test("Enter sigue la lista, la termina y marca tareas", function()
+  open("lista.margen", { "Lista", "" })
+  keys("Go- [x] uno<CR>dos<CR><CR>fin<Esc>")
+  eq({ "Lista", "", "- [x] uno", "- [ ] dos", "fin" }, buffer())
+  keys("4G<CR>")
+  eq("- [x] dos", buffer()[4])
+  keys("4G<CR>")
+  eq("- [ ] dos", buffer()[4])
+  keys("Go9. nueve<CR>diez<Esc>o11<Esc>")
+  eq({ "9. nueve", "10. diez", "11. 11" }, vim.list_slice(buffer(), 6, 8))
+  keys("Go<C-u>texto<CR>más<Esc>")
+  eq({ "texto", "más" }, vim.list_slice(buffer(), 9, 10))
+end)
+
 test("gd llega al título enlazado", function()
   local dir = vault_with({
     ["Rust.margen"] = { "# Rust", "", "Texto.", "", "## Dueños", "", "Uno." },

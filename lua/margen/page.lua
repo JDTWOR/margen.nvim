@@ -717,6 +717,22 @@ function M.toggle_focus()
   end
 end
 
+---Enter: marca la tarea o abre el enlace bajo el cursor.
+function M.enter()
+  local line = api.nvim_get_current_line()
+  local column = api.nvim_win_get_cursor(0)[2] + 1
+  for _, link in ipairs(vault.links(line)) do
+    if column >= link.first and column <= link.last then
+      return M.follow()
+    end
+  end
+  local toggled = require("margen.list").toggle(line)
+  if toggled and vim.bo.modifiable then
+    return api.nvim_set_current_line(toggled)
+  end
+  vim.cmd("normal! " .. vim.v.count1 .. vim.keycode("<CR>"))
+end
+
 function M.follow()
   local page = M.get()
   if not page then

@@ -10,6 +10,7 @@ M.defaults = {
   keys = {
     margin = "<Tab>", -- En modo normal: ir al margen y volver.
     margin_insert = "<M-m>", -- Lo mismo sin dejar de escribir.
+    toggle = "<CR>", -- En una tarea: marcarla. En un enlace: abrirlo.
   },
 }
 
