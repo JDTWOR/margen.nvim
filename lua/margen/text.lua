@@ -6,14 +6,15 @@ function M.note(line)
   return line:match("^>>%s?(.*)$")
 end
 
----@return table { headings, notes, bullets, quotes }, con líneas en base 1
+---@return table { headings, notes, bullets, quotes, tables, rules, code }, con líneas en base 1
 ---  notes: { first, last, anchor, lines }; `anchor` es el párrafo que acompaña
 function M.parse(lines)
-  local doc = { headings = {}, notes = {}, bullets = {}, quotes = {}, is_note = {} }
+  local doc = { headings = {}, notes = {}, bullets = {}, quotes = {}, is_note = {}, tables = {}, rules = {}, code = {} }
   local fence, anchor, note
   for i, line in ipairs(lines) do
     local mark = line:match("^%s*(```+)") or line:match("^%s*(~~~+)")
     if fence then
+      doc.code[i] = doc.code[i - 1]
       note = nil
       anchor = i
       if mark and vim.startswith(mark, fence) then
@@ -21,6 +22,7 @@ function M.parse(lines)
       end
     elseif mark then
       fence, anchor, note = mark, i, nil
+      doc.code[i] = i -- Cada bloque se distingue por su primera línea.
     elseif M.note(line) then
       if not note then
         note = { first = i, last = i, anchor = anchor, lines = {} }
@@ -47,6 +49,15 @@ function M.parse(lines)
         doc.bullets[#doc.bullets + 1] = { line = i, col = #line:match("^%s*") }
       elseif line:match("^>%s") then
         doc.quotes[#doc.quotes + 1] = i
+      elseif line:match("^%-%-%-+%s*$") and not (lines[i - 1] or ""):match("%S") then
+        doc.rules[i] = true
+      elseif line:match("^%s*|") then
+        local last = doc.tables[#doc.tables]
+        if last and last.last == i - 1 then
+          last.last = i
+        elseif (lines[i + 1] or ""):match("^%s*|[%s|:%-]+$") and lines[i + 1]:find("-", 1, true) then
+          doc.tables[#doc.tables + 1] = { first = i, last = i }
+        end
       end
     end
   end

@@ -266,6 +266,8 @@ local function split_cells(line)
   return cells
 end
 
+M.split_cells = split_cells
+
 local function chunks_width(chunks)
   local total = 0
   for _, chunk in ipairs(chunks) do
@@ -330,6 +332,48 @@ local function render_table(rows, width)
       end, sizes)
       out[#out + 1] = build({ { table.concat(rule, "─┼─"), "MargenTable" } }, width)
     end
+  end
+  return out
+end
+
+---Una tabla alineada con una línea dibujada por cada línea del archivo, o nil
+---si no cabe. Cada línea es una lista de trozos { texto, grupo }.
+function M.align_table(lines, width)
+  local rows, widths = {}, {}
+  for i, line in ipairs(lines) do
+    rows[i] = i == 2 and {}
+      or vim.tbl_map(function(cell)
+        return M.inline(cell, i == 1 and "MargenBold" or nil)
+      end, split_cells(line))
+    for column, cell in ipairs(rows[i]) do
+      widths[column] = math.max(widths[column] or 1, chunks_width(cell))
+    end
+  end
+  local total = 3 * (#widths - 1)
+  for _, size in ipairs(widths) do
+    total = total + size
+  end
+  if #widths == 0 or total > width then
+    return nil
+  end
+  local out = {}
+  for i, row in ipairs(rows) do
+    local line = {}
+    for column, size in ipairs(widths) do
+      if i == 2 then
+        line[#line + 1] = { (column > 1 and "─┼─" or "") .. ("─"):rep(size), "MargenTable" }
+      else
+        if column > 1 then
+          line[#line + 1] = { " │ ", "MargenTable" }
+        end
+        local cell = row[column] or {}
+        vim.list_extend(line, cell)
+        line[#line + 1] = { (" "):rep(size - chunks_width(cell)) }
+      end
+    end
+    out[i] = vim.tbl_map(function(chunk)
+      return chunk[2] and chunk or { chunk[1] }
+    end, line)
   end
   return out
 end

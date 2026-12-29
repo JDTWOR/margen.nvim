@@ -498,6 +498,28 @@ test("el historial guarda, vuelve atrás y recupera", function()
   require("margen").setup({ vault = dir })
 end)
 
+test("tablas, líneas y marcas se leen fuera del código", function()
+  local doc =
+    text.parse({ "| a | b |", "| - | - |", "| 1 | 2 |", "", "---", "```", "| x |", "| - |", "```", "a", "---" })
+  eq({ { first = 1, last = 3 } }, doc.tables)
+  eq({ [5] = true }, doc.rules)
+  eq({ 6, 6, nil }, { doc.code[6], doc.code[9], doc.code[10] })
+  local markdown = require("margen.markdown")
+  local function plain(lines)
+    return vim.tbl_map(function(line)
+      return table.concat(vim.tbl_map(function(chunk)
+        return chunk[1]
+      end, line))
+    end, lines)
+  end
+  local rows = { "| Tema | **H** |", "|---|---|", "| Ñandú | 3 |", "| solo |" }
+  eq(
+    { "Tema  │ H", "──────┼──", "Ñandú │ 3", "solo  │  " },
+    plain(markdown.align_table(rows, 40))
+  )
+  eq(nil, markdown.align_table(rows, 5))
+end)
+
 vim.fn.delete(tmp, "rf")
 print(("%d bien, %d mal"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -175,7 +175,7 @@ function M.attach(buf)
     map({ "n", "x" }, key, "v:count == 0 ? 'g" .. key .. "' : '" .. key .. "'", "línea visible", { expr = true })
   end
   vim.bo[buf].textwidth = 0
-  vim.bo[buf].formatlistpat = [[^\s*\%(\d\+[.)]\|[-*+]\)\s\+]]
+  vim.bo[buf].formatlistpat = [[^\s*\%(\d\+[.)]\|[-*+>]\)\s\+]]
   vim.bo[buf].autoindent = true
   vim.bo[buf].expandtab = true
   vim.bo[buf].shiftwidth = 2

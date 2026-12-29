@@ -55,6 +55,8 @@ function M.setup()
     MargenRule = "Comment",
     MargenNote = "Comment",
     MargenBar = "Comment",
+    MargenNoteHere = "Normal",
+    MargenBarHere = "MargenTitle1",
     MargenPreview = "Special",
     MargenDim = "NonText",
     MargenLink = "@markup.link",

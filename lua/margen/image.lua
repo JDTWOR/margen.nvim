@@ -241,20 +241,24 @@ local function title_font()
 end
 
 ---Título como imagen. Devuelve nil mientras no esté listo: se ve en texto.
-function M.title(text, rows, max_cols, color)
+---@param scale? number alto de la letra respecto a las filas que ocupa
+function M.title(text, rows, max_cols, color, scale)
   if not M.supported() then
     return nil
   end
   local unit = M.cell()
   local height = math.floor(rows * unit.h + 0.5)
   local file = title_font()
-  local args = { "-background", "none", "-fill", color, "-size", "x" .. height }
+  local args = { "-background", "none", "-fill", color, "-size", "x" .. math.floor(height * (scale or 1)) }
   if file then
     vim.list_extend(args, { "-font", file })
   end
   -- `label:@-` lee el texto por stdin, así un título como `@/etc/hosts` es solo texto.
   args[#args + 1] = "label:@-"
-  local entry = png(table.concat({ "title", text, height, color, file or "" }, "\n"), args, function()
+  if scale then
+    vim.list_extend(args, { "-gravity", "NorthWest", "-extent", "x" .. height })
+  end
+  local entry = png(table.concat({ "title", text, height, color, file or "", scale or 1 }, "\n"), args, function()
     return (text:gsub("\\", "\\\\"):gsub("%%", "%%%%"))
   end)
   if entry.state ~= "ready" then

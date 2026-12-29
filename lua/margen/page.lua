@@ -15,7 +15,8 @@ local ns = api.nvim_create_namespace("margen")
 local ns_margin = api.nvim_create_namespace("margen.margin")
 
 local GAP = 3 -- Aire entre el texto y la barra del margen.
-local TITLE_ROWS = { 3, 2 }
+local TITLE_ROWS = { 3, 2, 2 }
+local TITLE_SCALE = { nil, nil, 0.72 }
 -- Medir líneas fuera de pantalla obliga a Neovim a analizarlas una a una.
 local FAR = 60
 
@@ -259,17 +260,17 @@ local function title_picture(page, heading)
     plain[#plain + 1] = chunk[1]
   end
   local color = highlights.foreground("MargenTitle" .. heading.level, "#ffffff")
-  return image.title(table.concat(plain), rows, api.nvim_win_get_width(page.win), color)
+  return image.title(table.concat(plain), rows, api.nvim_win_get_width(page.win), color, TITLE_SCALE[heading.level])
 end
 
 ---Líneas dibujadas de una nota al margen.
-local function render_note(page, lines, width, plain)
+local function render_note(page, lines, width, plain, group)
   local body = markdown.render(lines, width, not plain and function(target, cols)
     local path = image.supported() and vault.resolve(target, api.nvim_buf_get_name(page.buf))
     return path and image.picture(path, cols, config.options.images.max_rows) or nil
   end or nil)
   for _, line in ipairs(body.lines) do
-    table.insert(line.hls, 1, { 0, #line.text, "MargenNote" })
+    table.insert(line.hls, 1, { 0, #line.text, group or "MargenNote" })
   end
   return body
 end
@@ -337,11 +338,68 @@ function M.decorate(page)
     end
   end
   for _, line in ipairs(doc.quotes) do
-    mark(line, 0, { end_col = 1, conceal = "▎", hl_group = "MargenQuote", priority = 200 })
+    mark(line, 0, { end_col = 1, conceal = " ", priority = 200 })
+    -- La barra acompaña a la cita aunque ocupe varias filas.
+    mark(line, 0, {
+      virt_text = { { "▎", "MargenQuote" } },
+      virt_text_win_col = 0,
+      virt_text_repeat_linebreak = true,
+    })
+  end
+
+  local width = api.nvim_win_get_width(page.win)
+  for _, item in ipairs(doc.tables) do
+    local aligned = markdown.align_table(vim.list_slice(lines, item.first, item.last), width)
+    for i = item.first, aligned and item.last or 0 do
+      if i ~= page.reveal then
+        mark(i, 0, { end_col = #lines[i], conceal = "", priority = 220 })
+        mark(i, 0, { virt_text = aligned[i - item.first + 1], virt_text_pos = "overlay", priority = 220 })
+      end
+    end
+  end
+  for i in pairs(doc.rules) do
+    if i ~= page.reveal then
+      mark(i, 0, { end_col = #lines[i], conceal = "", priority = 220 })
+      mark(i, 0, { virt_text = { { ("─"):rep(width), "MargenRule" } }, virt_text_pos = "overlay", priority = 220 })
+    end
+  end
+
+  -- Una imagen sola en su línea se ve en el texto.
+  page.pictures = {}
+  for i, line in ipairs(image.supported() and lines or {}) do
+    local target = not doc.is_note[i] and not doc.code[i] and line:find("![", 1, true) and markdown.image_target(line)
+    local path = target and vault.resolve(target, api.nvim_buf_get_name(buf))
+    local picture = path and image.picture(path, width, config.options.images.max_rows)
+    if picture then
+      page.pictures[#page.pictures + 1] = { line = i, picture = i ~= page.reveal and picture or nil }
+      local below = {}
+      for row = 2, picture.rows do
+        below[row - 1] = { { " " } }
+      end
+      mark(i, 0, {
+        end_col = i ~= page.reveal and #line or 0,
+        conceal = i ~= page.reveal and "" or nil,
+        virt_lines = #below > 0 and below or nil,
+        priority = 230,
+      })
+    end
   end
 
   for i, line in ipairs(lines) do
-    if not doc.is_note[i] and line:find("[[", 1, true) then
+    if not doc.is_note[i] and not doc.code[i] and line:find("==", 1, true) then
+      local at = 1
+      while true do
+        local s, e = line:find("==[^%s=][^=]*==", at)
+        if not s then
+          break
+        end
+        mark(i, s - 1, { end_col = s + 1, conceal = "", priority = 200 })
+        mark(i, s + 1, { end_col = e - 2, hl_group = "MargenMark", priority = 200 })
+        mark(i, e - 2, { end_col = e, conceal = "", priority = 200 })
+        at = e + 1
+      end
+    end
+    if not doc.is_note[i] and not doc.code[i] and line:find("[[", 1, true) then
       for _, link in ipairs(vault.links(line)) do
         if link.kind == "note" and line:sub(link.first, link.first + 1) == "[[" then
           local bar = line:sub(link.first, link.last):find("|", 1, true)
@@ -458,7 +516,17 @@ function M.saved()
   M.draw()
 end
 
+---Párrafo, con notas o sin ellas, donde está el cursor.
+local function current_anchor(page)
+  local at = page.cursor
+  while at < #page.lines and page.lines[at + 1]:match("%S") and not page.doc.is_note[at + 1] do
+    at = at + 1
+  end
+  return at
+end
+
 local function draw_margin(page, view, wanted, covers)
+  local here = current_anchor(page)
   local width = math.min(config.options.margin.width, api.nvim_win_get_width(page.right)) - GAP - 3
   local height = api.nvim_win_get_height(page.right)
   local bottom = vim.fn.line("w$", page.win)
@@ -479,14 +547,17 @@ local function draw_margin(page, view, wanted, covers)
     end
     local row = anchor <= #page.lines and M.row_of(page, anchor, view)
     if row then
-      local body = render_note(page, note.lines, width)
-      blocks[#blocks + 1] = { row = row, height = math.max(1, #body.lines), body = body, note = note }
+      -- La nota del párrafo donde estás destaca entre las demás.
+      local group = (anchor == here or anchor == page.cursor) and "MargenNoteHere" or nil
+      local body = render_note(page, note.lines, width, nil, group)
+      blocks[#blocks + 1] =
+        { row = row, height = math.max(1, #body.lines), body = body, note = note, here = group ~= nil }
     end
   end
   -- La nota del párrafo actual siempre queda a su altura.
   local pivot
   for i, block in ipairs(blocks) do
-    pivot = block.note.anchor == page.cursor and i or pivot
+    pivot = block.here and i or pivot
   end
   text.stack(blocks, pivot)
   page.blocks = { unpack(blocks) }
@@ -534,7 +605,12 @@ local function draw_margin(page, view, wanted, covers)
         local content = block.body.lines[i] or { text = "", hls = {} }
         out[at] = pad .. "│ " .. content.text
         local offset = #pad + #"│ "
-        hls[#hls + 1] = { at, #pad, #pad + #"│", block.preview and "MargenPreview" or "MargenBar" }
+        hls[#hls + 1] = {
+          at,
+          #pad,
+          #pad + #"│",
+          block.preview and "MargenPreview" or block.here and "MargenBarHere" or "MargenBar",
+        }
         for _, hl in ipairs(content.hls) do
           hls[#hls + 1] = { at, offset + hl[1], offset + hl[2], hl[3] }
         end
@@ -611,6 +687,17 @@ function M.draw()
             if spot then
               wanted[("%d:t%d"):format(win, heading.line)] =
                 { path = heading.picture.path, spot = spot, rows = heading.picture.rows }
+            end
+          end
+        end
+        for _, item in ipairs(page.pictures or {}) do
+          local picture = item.picture
+          if picture and item.line >= view.topline - 1 and item.line <= info.botline + 1 then
+            local row = M.row_of(page, item.line, view)
+            local spot = row
+              and image.clip({ line = row, col = 0, cols = picture.cols, rows = picture.rows }, screen, covers)
+            if spot then
+              wanted[("%d:p%d"):format(win, item.line)] = { path = picture.path, spot = spot, rows = picture.rows }
             end
           end
         end
