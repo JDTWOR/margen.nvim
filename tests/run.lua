@@ -1,0 +1,237 @@
+-- nvim --clean -l tests/run.lua
+local root = vim.fs.dirname(vim.fs.dirname(vim.fs.abspath(debug.getinfo(1, "S").source:sub(2))))
+vim.opt.rtp:prepend(root)
+vim.cmd.source(root .. "/plugin/margen.lua")
+vim.o.columns, vim.o.lines = 140, 40
+vim.o.swapfile = false
+
+local text = require("margen.text")
+local page_module = require("margen.page")
+local note_module = require("margen.note")
+local vault = require("margen.vault")
+
+local tmp = vim.fn.tempname()
+vim.fn.mkdir(tmp, "p")
+tmp = vim.uv.fs_realpath(tmp)
+
+local passed, failed = 0, 0
+local function test(name, run)
+  local ok, err = xpcall(run, debug.traceback)
+  passed, failed = passed + (ok and 1 or 0), failed + (ok and 0 or 1)
+  if not ok then
+    print("FALLA " .. name .. "\n" .. err .. "\n")
+  end
+end
+local function eq(expected, actual)
+  if not vim.deep_equal(expected, actual) then
+    error("\nesperado: " .. vim.inspect(expected) .. "\nobtenido: " .. vim.inspect(actual), 2)
+  end
+end
+local function settle()
+  vim.wait(20)
+end
+local function keys(input)
+  vim.api.nvim_feedkeys(vim.keycode(input), "mtx", false)
+  settle()
+end
+local function open(name, lines)
+  vim.cmd("silent! only")
+  vim.fn.writefile(lines, tmp .. "/" .. name)
+  vault.forget()
+  vim.cmd.edit(tmp .. "/" .. name)
+  settle()
+  return assert(page_module.get(), "no se abrió la hoja")
+end
+local function buffer()
+  return vim.api.nvim_buf_get_lines(0, 0, -1, false)
+end
+local function margin(page)
+  page_module.draw()
+  return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(page.right), 0, -1, false)
+end
+local SAMPLE =
+  { "# Título", "", "Primer párrafo.", ">> una nota", ">> otra línea", "", "Segundo [[Otra]].", "", "Fin." }
+
+test("las notas acompañan al párrafo anterior", function()
+  local doc = text.parse(SAMPLE)
+  eq(1, #doc.notes)
+  eq(3, doc.notes[1].anchor)
+  eq({ "una nota", "otra línea" }, doc.notes[1].lines)
+  doc = text.parse({ ">> huérfana", "", "a", "", ">> lejos", "```", ">> código", "# no", "```" })
+  eq(nil, doc.notes[1].anchor)
+  eq(3, doc.notes[2].anchor)
+  eq(2, #doc.notes)
+  eq({}, doc.headings)
+end)
+
+test("las notas apiladas no se pisan", function()
+  local blocks = text.stack({ { row = 0, height = 4 }, { row = 2, height = 1 }, { row = 20, height = 1 } })
+  eq(
+    { 0, 5, 20 },
+    vim.tbl_map(function(block)
+      return block.row
+    end, blocks)
+  )
+end)
+
+test("la nota del párrafo actual no se mueve", function()
+  local blocks = text.stack({ { row = 0, height = 4 }, { row = 2, height = 1 }, { row = 3, height = 1 } }, 2)
+  eq({ -3, 2, 4 }, { blocks[1].row, blocks[2].row, blocks[3].row })
+end)
+
+test("guardar una hoja nueva crea su carpeta", function()
+  vim.cmd("silent! only")
+  vim.cmd("Margen nueva " .. tmp .. "/sub/Hoja nueva")
+  settle()
+  eq({ "# Hoja nueva", "", "" }, buffer())
+  eq(nil, vim.uv.fs_stat(tmp .. "/sub"))
+  vim.cmd("silent write")
+  eq("# Hoja nueva", vim.fn.readfile(tmp .. "/sub/Hoja nueva.margen")[1])
+end)
+
+test("reparte el ancho exacto en cualquier ventana", function()
+  for total = 1, 300 do
+    local left, right, with_margin = page_module.measure(total)
+    local center = total - (left and left + 1 or 0) - (right and right + 1 or 0)
+    assert(center > 0 and (not left or left > 0) and (not right or right > 0), "ancho " .. total)
+    if with_margin then
+      eq(66, center)
+      assert(right >= 34)
+    end
+  end
+end)
+
+test("abre la hoja centrada, con la nota al lado y no en el texto", function()
+  local page = open("uno.margen", SAMPLE)
+  eq(3, #vim.api.nvim_tabpage_list_wins(0))
+  eq(66, vim.api.nvim_win_get_width(page.win))
+  eq(3, vim.api.nvim_win_get_cursor(0)[1])
+  local lines = margin(page)
+  local row = vim.fn.screenpos(page.win, 3, 1).row - vim.fn.getwininfo(page.win)[1].winrow
+  eq("  │ una nota", vim.trim(lines[row + 1]) ~= "" and lines[row + 1]:gsub("%s+$", "") or "")
+  -- Título de 3 filas, vacía, párrafo, vacía: las notas no ocupan sitio.
+  eq(row + 2, vim.fn.screenpos(page.win, 7, 1).row - vim.fn.getwininfo(page.win)[1].winrow)
+end)
+
+test("el cursor salta las notas en los dos sentidos", function()
+  open("saltar.margen", SAMPLE)
+  keys("3G")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  page_module.cursor_moved()
+  eq(6, vim.api.nvim_win_get_cursor(0)[1])
+  vim.api.nvim_win_set_cursor(0, { 5, 0 })
+  page_module.cursor_moved()
+  eq(3, vim.api.nvim_win_get_cursor(0)[1])
+end)
+
+test("escribir en el margen y volver a la misma letra", function()
+  local page = open("escribir.margen", SAMPLE)
+  vim.api.nvim_win_set_cursor(0, { 7, 4 })
+  local note = note_module.open()
+  vim.api.nvim_buf_set_lines(note.buf, 0, -1, false, { "hola", "", "fin", "" })
+  note:sync()
+  note:close()
+  vim.cmd.stopinsert()
+  settle()
+  eq({ "Segundo [[Otra]].", ">> hola", ">>", ">> fin", "", "Fin." }, vim.list_slice(buffer(), 7))
+  eq({ 7, 4 }, vim.api.nvim_win_get_cursor(0))
+  eq(page.win, vim.api.nvim_get_current_win())
+  vim.cmd("silent undo")
+  eq(SAMPLE, buffer())
+end)
+
+test(":wq en el margen guarda la hoja y vuelve a ella", function()
+  local page = open("wq.margen", SAMPLE)
+  keys("3G")
+  local note = note_module.open()
+  vim.cmd.stopinsert()
+  settle()
+  eq(2, vim.api.nvim_win_get_cursor(note.win)[1])
+  vim.api.nvim_buf_set_lines(note.buf, 1, 2, false, { "cambiada" })
+  vim.cmd("silent wq")
+  settle()
+  eq(">> cambiada", vim.fn.readfile(tmp .. "/wq.margen")[5])
+  eq(page.win, vim.api.nvim_get_current_win())
+  eq(nil, page.note)
+end)
+
+test("editar y borrar una nota existente", function()
+  open("borrar.margen", SAMPLE)
+  keys("3G")
+  local note = note_module.open()
+  eq({ "una nota", "otra línea" }, vim.api.nvim_buf_get_lines(note.buf, 0, -1, false))
+  vim.api.nvim_buf_set_lines(note.buf, 0, -1, false, {})
+  note:close()
+  eq({ "Primer párrafo.", "", "Segundo [[Otra]]." }, vim.list_slice(buffer(), 3, 5))
+end)
+
+test("abrir y cerrar el margen sin escribir no cambia nada", function()
+  open("nada.margen", { "a", ">>pegada", "b" })
+  for _, line in ipairs({ 1, 3 }) do
+    vim.api.nvim_win_set_cursor(0, { line, 0 })
+    note_module.open():close()
+  end
+  vim.cmd.stopinsert()
+  settle()
+  eq({ "a", ">>pegada", "b" }, buffer())
+  eq(false, vim.bo.modified)
+end)
+
+test("un cambio externo no se pisa", function()
+  local page = open("externo.margen", SAMPLE)
+  keys("3G")
+  local note = note_module.open()
+  vim.api.nvim_buf_set_lines(page.buf, 3, 4, false, { ">> de fuera" })
+  vim.api.nvim_buf_set_lines(note.buf, 0, -1, false, { "mía" })
+  local notify = vim.notify
+  vim.notify = function() end
+  note:close()
+  vim.notify = notify
+  eq(">> de fuera", vim.api.nvim_buf_get_lines(page.buf, 3, 4, false)[1])
+  eq("mía\n", vim.fn.getreg('"'))
+end)
+
+test("los lados se van con la hoja y no atrapan el cursor", function()
+  local page = open("lados.margen", SAMPLE)
+  vim.api.nvim_set_current_win(page.right)
+  settle()
+  eq(page.win, vim.api.nvim_get_current_win())
+  vim.cmd("topleft 20vnew")
+  settle()
+  local other = vim.api.nvim_get_current_win()
+  vim.api.nvim_set_current_win(page.win)
+  settle()
+  vim.cmd("wincmd h")
+  settle()
+  eq(other, vim.api.nvim_get_current_win())
+  vim.cmd("bwipeout!")
+  settle()
+  vim.fn.writefile({ "x" }, tmp .. "/otro.txt")
+  vim.cmd.edit(tmp .. "/otro.txt")
+  settle()
+  eq(1, #vim.api.nvim_tabpage_list_wins(0))
+  eq(140, vim.api.nvim_win_get_width(0))
+  vim.cmd("edit #")
+  settle()
+  eq(3, #vim.api.nvim_tabpage_list_wins(0))
+end)
+
+test("sin sitio, la nota queda debajo del párrafo", function()
+  vim.o.columns = 80
+  local page = open("estrecha.margen", SAMPLE)
+  eq(true, page.inline)
+  local win = vim.fn.getwininfo(page.win)[1]
+  local gap = vim.fn.screenpos(page.win, 7, 1).row - vim.fn.screenpos(page.win, 3, 1).row
+  eq(4, gap)
+  assert(win.width >= 60)
+  for _, columns in ipairs({ 30, 70, 101, 103, 200, 140 }) do
+    vim.o.columns = columns
+    page_module.update()
+    page_module.draw()
+    note_module.open():close()
+  end
+end)
+
+vim.fn.delete(tmp, "rf")
+print(("%d bien, %d mal"):format(passed, failed))
+os.exit(failed == 0 and 0 or 1)
