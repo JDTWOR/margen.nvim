@@ -1,6 +1,7 @@
 -- Listas: Enter continúa la lista, o la termina si el punto está vacío. Tab y
 -- S-Tab cambian el nivel del punto.
 local paragraph = require("margen.paragraph")
+local tables = require("margen.table")
 
 local api = vim.api
 local M = {}
@@ -67,7 +68,7 @@ end
 
 ---Tecla de sangría al escribir; fuera de una lista hace lo de siempre.
 function M.tab(step, key)
-  if vim.fn.pumvisible() == 1 or not M.indent(step) then
+  if vim.fn.pumvisible() == 1 or not (tables.tab(step) or M.indent(step)) then
     api.nvim_feedkeys(vim.keycode(key), "ni", false)
   end
 end
@@ -79,6 +80,9 @@ function M.enter()
   local prefix, empty = M.next(line)
   local input = "<CR>"
   if vim.fn.pumvisible() == 0 then
+    if tables.enter() then
+      return
+    end
     -- Con el cursor dentro del propio símbolo, Enter solo parte la línea.
     if prefix and not empty and not M.next(line:sub(1, col)) then
       prefix = nil

@@ -107,6 +107,12 @@ M.commands = {
       vim.ui.open(path)
     end)
   end,
+  tabla = function(args)
+    require("margen.table").insert(args)
+  end,
+  columna = function(args)
+    require("margen.table").column(args)
+  end,
   nota = function()
     require("margen.note").open()
   end,
@@ -210,7 +216,14 @@ function M.attach(buf)
     callback = page.cursor_moved,
   })
   api.nvim_create_autocmd("InsertEnter", { group = group, buffer = buf, callback = page.insert_enter })
-  api.nvim_create_autocmd("InsertLeave", { group = group, buffer = buf, callback = page.insert_leave })
+  api.nvim_create_autocmd("InsertLeave", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      require("margen.table").tidy()
+      page.insert_leave()
+    end,
+  })
   api.nvim_create_autocmd("BufWritePre", {
     group = group,
     buffer = buf,

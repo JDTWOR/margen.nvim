@@ -504,20 +504,33 @@ test("tablas, líneas y marcas se leen fuera del código", function()
   eq({ { first = 1, last = 3 } }, doc.tables)
   eq({ [5] = true }, doc.rules)
   eq({ 6, 6, nil }, { doc.code[6], doc.code[9], doc.code[10] })
-  local markdown = require("margen.markdown")
-  local function plain(lines)
-    return vim.tbl_map(function(line)
-      return table.concat(vim.tbl_map(function(chunk)
-        return chunk[1]
-      end, line))
-    end, lines)
+  local tables = require("margen.table")
+  local function plain(lines, width)
+    return vim.tbl_map(function(rows)
+      return vim.tbl_map(function(line)
+        return (
+          table
+            .concat(vim.tbl_map(function(chunk)
+              return chunk[1]
+            end, line))
+            :gsub("%s+$", "")
+        )
+      end, rows)
+    end, tables.render(lines, width))
   end
-  local rows = { "| Tema | **H** |", "|---|---|", "| Ñandú | 3 |", "| solo |" }
+  local rows = { "| Tema | **H** |", "|---|--:|", "| Ñandú | 3 |", "| solo |" }
   eq(
-    { "Tema  │ H", "──────┼──", "Ñandú │ 3", "solo  │  " },
-    plain(markdown.align_table(rows, 40))
+    { { "  Tema  │ H" }, { " ───────┼───" }, { "  Ñandú │ 3" }, { "  solo  │" } },
+    plain(rows, 40)
   )
-  eq(nil, markdown.align_table(rows, 5))
+  rows = { "| a | total |", "|---|--:|", "| una frase algo larga | 3 |", "| b | 45 |" }
+  eq({
+    { "  a          │ total" },
+    { " ────────────┼───────" },
+    { "  una frase  │     3", "  algo larga │", "             │" },
+    { "  b          │    45" },
+  }, plain(rows, 22))
+  eq(nil, tables.render(rows, 8))
 end)
 
 test("pegar guarda la captura y la pone bajo el párrafo", function()
@@ -620,6 +633,48 @@ test("títulos e imágenes siguen en su sitio al bajar fila a fila", function()
   image.supported, image.title, image.picture, image.sync = supported, title, picture, sync
   eq({}, wrong)
   assert(checked > 150, checked)
+end)
+
+test("una tabla se escribe con Tab y Enter y queda alineada", function()
+  open("tabla.margen", { "Uno.", "" })
+  keys("Go| Mes | Gasto |<CR>Enero<Tab>1.200<Tab>Feb<Tab>85<CR><CR>fin<Esc>")
+  eq(
+    { "Uno.", "", "| Mes   | Gasto |", "| ----- | ----- |", "| Enero | 1.200 |", "| Feb   | 85    |", "", "fin" },
+    buffer()
+  )
+  keys("5G0A<S-Tab><S-Tab><S-Tab> x<Esc>")
+  eq("| Mes x | Gasto |", buffer()[3])
+  vim.api.nvim_win_set_cursor(0, { 5, 2 })
+  require("margen").commands.columna("derecha")
+  eq(
+    { "| Gasto | Mes x |", "| ----- | ----- |", "| 1.200 | Enero |", "| 85    | Feb   |" },
+    vim.list_slice(buffer(), 3, 6)
+  )
+  require("margen").commands.columna("nueva")
+  eq("| 1.200 | Enero |     |", buffer()[5])
+  require("margen").commands.columna("borrar")
+  eq("| 1.200 | Enero |", buffer()[5])
+  local tables = require("margen.table")
+  eq(
+    { "| a\\|b | número |", "| :--- | -----: |", "| ñ    |      1 |" },
+    tables.format({ "|a\\|b|número|", "|:-|-:|", "|ñ|1|" }, 80)
+  )
+  open("nueva.margen", { "Uno.", ">> n", "", "Dos." })
+  require("margen").commands.tabla("2x1")
+  eq({
+    "Uno.",
+    ">> n",
+    "",
+    "| Columna 1 | Columna 2 |",
+    "| --------- | --------- |",
+    "|           |           |",
+    "",
+    "Dos.",
+  }, buffer())
+  -- En el código, `|` es solo texto.
+  open("codigo.margen", { "```", "| a |", "```" })
+  keys("2GA<CR>x<Esc>")
+  eq({ "```", "| a |", "x", "```" }, buffer())
 end)
 
 vim.fn.delete(tmp, "rf")

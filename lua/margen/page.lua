@@ -6,6 +6,7 @@ local highlights = require("margen.highlights")
 local image = require("margen.image")
 local markdown = require("margen.markdown")
 local text = require("margen.text")
+local tables = require("margen.table")
 local vault = require("margen.vault")
 
 local api = vim.api
@@ -349,11 +350,23 @@ function M.decorate(page)
 
   local width = api.nvim_win_get_width(page.win)
   for _, item in ipairs(doc.tables) do
-    local aligned = markdown.align_table(vim.list_slice(lines, item.first, item.last), width)
-    for i = item.first, aligned and item.last or 0 do
-      if i ~= page.reveal then
-        mark(i, 0, { end_col = #lines[i], conceal = "", priority = 220 })
-        mark(i, 0, { virt_text = aligned[i - item.first + 1], virt_text_pos = "overlay", priority = 220 })
+    local editing = page.reveal and page.reveal >= item.first and page.reveal <= item.last
+    local drawn = not editing and tables.render(vim.list_slice(lines, item.first, item.last), width)
+    for i = item.first, item.last do
+      if drawn then
+        local rows = drawn[i - item.first + 1]
+        mark(i, 0, {
+          end_col = #lines[i],
+          conceal = "",
+          priority = 220,
+          virt_lines = #rows > 1 and vim.list_slice(rows, 2) or nil,
+        })
+        mark(i, 0, { virt_text = rows[1], virt_text_pos = "overlay", priority = 220 })
+      else
+        -- Al escribir se ve el texto, con la misma forma que el dibujo.
+        for at in lines[i]:gmatch("()|") do
+          mark(i, at - 1, { end_col = at, conceal = "│", hl_group = "MargenTable", priority = 220 })
+        end
       end
     end
   end
