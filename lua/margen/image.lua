@@ -332,7 +332,9 @@ function M.sync(wanted)
   for key, item in pairs(wanted) do
     local spot, old = item.spot, placed[key]
     local place = table.concat({ spot.row, spot.col, spot.cols, spot.rows, spot.skip }, ":")
-    if not old or old.place ~= place then
+    -- Se repite aunque no cambie nada: si la pantalla se limpió, la terminal
+    -- ya no la tiene y Neovim no avisa. Con el mismo id no parpadea.
+    do
       -- Si aún se está convirtiendo no hay archivo que mandar: se reintenta al terminar.
       local _, w, h = M.probe(read(item.path, 64) or "")
       if w then
@@ -359,7 +361,7 @@ function M.sync(wanted)
             h = math.max(1, math.floor(spot.rows * scale)),
             z = -1, -- Encima del fondo y debajo del texto.
             C = 1,
-            q = 2,
+            q = 1, -- Solo responde si falla: ver M.lost.
           })
           .. ESC
           .. "8"
@@ -370,6 +372,27 @@ function M.sync(wanted)
   if #out > 0 then
     vim.api.nvim_ui_send(table.concat(out))
   end
+end
+
+local retries = {}
+
+---La terminal responde ENOENT si ya no tiene la imagen: hay que reenviarla.
+---@return boolean si conviene volver a dibujar
+function M.lost(response)
+  local id = tonumber(response:match("^\27_G[^;]*i=(%d+)[^;]*;ENOENT"))
+  for path, known in pairs(sent) do
+    if known == id then
+      sent[path] = nil
+      for key, item in pairs(placed) do
+        if item.path == path then
+          placed[key] = nil
+        end
+      end
+      retries[path] = (retries[path] or 0) + 1
+      return retries[path] <= 20
+    end
+  end
+  return false
 end
 
 ---Olvida lo que hay en la terminal: tras limpiar la pantalla hay que repetirlo.
