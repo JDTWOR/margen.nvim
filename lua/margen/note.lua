@@ -204,6 +204,7 @@ function M.open()
   end
   vim.bo[buf].filetype = "margennota"
   pcall(vim.treesitter.start, buf, "markdown")
+  require("margen.lsp").attach(buf, page.buf)
 
   local keys = require("margen.config").options.keys
   local function close()
@@ -246,6 +247,16 @@ function M.open()
   api.nvim_win_set_cursor(note.win, { api.nvim_buf_line_count(buf), 0 })
   vim.cmd("startinsert!")
   return note
+end
+
+---Cierra la nota si el cursor está en ella.
+function M.leave()
+  local win = api.nvim_get_current_win()
+  local sheet = vim.bo.filetype == "margennota" and api.nvim_win_get_config(win).win
+  local page = sheet and (page_module.get(sheet) or page_module.get(vim.w[sheet].margen_side))
+  if page and page.note then
+    page.note:close()
+  end
 end
 
 M.encode = encode

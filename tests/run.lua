@@ -245,6 +245,106 @@ test("sin sitio, la nota queda debajo del párrafo", function()
   end
 end)
 
+local function vault_with(files)
+  local dir = tmp .. "/" .. vim.uv.hrtime()
+  for name, lines in pairs(files) do
+    vim.fn.mkdir(vim.fs.dirname(dir .. "/" .. name), "p")
+    vim.fn.writefile(lines, dir .. "/" .. name)
+  end
+  vim.cmd("silent! only")
+  require("margen").setup({ vault = dir })
+  vault.forget()
+  return dir
+end
+
+test("el margen dice qué hojas enlazan aquí", function()
+  local dir = vault_with({
+    ["Rust.margen"] = { "# Rust", "", "Texto." },
+    ["Diario.margen"] = { "Hoy: [[Rust]] y [[rust#Dueños|otra vez]]." },
+    ["sub/Go.margen"] = { "Como [en Rust](../Rust.margen).", "```", "[[Rust]]", "```", "[[Rustico]]" },
+  })
+  vim.cmd.edit(dir .. "/Rust.margen")
+  settle()
+  local page = page_module.get()
+  eq(3, #vault.backlinks(dir .. "/Rust.margen"))
+  assert(margin(page)[1]:find("← ", 1, true), margin(page)[1])
+  assert(margin(page)[1]:find("Diario", 1, true) and margin(page)[1]:find("Go", 1, true))
+end)
+
+test("renombrar cambia los enlaces y conserva lo demás", function()
+  local dir = vault_with({
+    ["Rust.margen"] = { "# Rust", "", "Texto." },
+    ["Diario.margen"] = { "Hoy: [[Rust]] y [[Rust#Dueños|otra vez]], no [[Rustico]]." },
+    ["sub/Go.margen"] = { "Como [en Rust](../Rust.margen)." },
+    ["Existe.margen"] = { "x" },
+  })
+  vim.cmd.edit(dir .. "/Diario.margen")
+  vim.cmd.edit(dir .. "/Rust.margen")
+  settle()
+  assert(vault.rename(dir .. "/Rust.margen", "Existe"):find("ya existe"))
+  assert(vault.rename(dir .. "/Rust.margen", "a/b"))
+  vim.api.nvim_buf_set_lines(0, 2, 3, false, { "sin guardar" })
+  assert(vault.rename(dir .. "/Rust.margen", "Oxido"):find("guarda antes"))
+  vim.cmd("silent write")
+  eq(nil, vault.rename(dir .. "/Rust.margen", "Óxido (2)"))
+  settle()
+  eq({ "# Óxido (2)", "", "sin guardar" }, vim.fn.readfile(dir .. "/Óxido (2).margen"))
+  eq(dir .. "/Óxido (2).margen", vim.api.nvim_buf_get_name(0))
+  eq(nil, vim.uv.fs_stat(dir .. "/Rust.margen"))
+  eq(
+    { "Hoy: [[Óxido (2)]] y [[Óxido (2)#Dueños|otra vez]], no [[Rustico]]." },
+    vim.fn.readfile(dir .. "/Diario.margen")
+  )
+  vault.forget()
+  eq(3, #vault.backlinks(dir .. "/Óxido (2).margen"))
+  vim.cmd.edit(dir .. "/Diario.margen")
+  assert(buffer()[1]:find("Óxido", 1, true))
+  eq(false, vim.bo.modified)
+end)
+
+test("completa hojas, títulos e imágenes", function()
+  local dir = vault_with({
+    ["Rust.margen"] = { "# Rust", "", "## Dueños" },
+    ["Diario.margen"] = { "x" },
+    ["foto.png"] = { "" },
+  })
+  local lsp = require("margen.lsp")
+  local function labels(before, after)
+    local position = { line = 0, character = #before }
+    local items = lsp.items(before, after or "", position, dir .. "/Diario.margen")
+    return vim.tbl_map(function(item)
+      return item.textEdit.newText
+    end, items), items[1]
+  end
+  eq({ "Rust]]" }, (labels("voy a [[Ru")))
+  local closed, item = labels("voy a [[Ru", "]] y")
+  eq({ "Rust]]" }, closed)
+  eq(12, item.textEdit.range["end"].character)
+  eq({ "foto.png]]" }, (labels("![[")))
+  local titles, first = labels("[[Rust#D")
+  eq({ "Rust]]", "Dueños]]" }, titles)
+  eq(7, first.textEdit.range.start.character)
+  eq({}, (labels("sin enlace")))
+  vim.cmd.edit(dir .. "/Rust.margen")
+  settle()
+  local client = assert(vim.lsp.get_clients({ bufnr = 0, name = "margen" })[1])
+  local params = { textDocument = { uri = vim.uri_from_bufnr(0) } }
+  local symbols = client:request_sync("textDocument/documentSymbol", params, 1000, 0).result
+  eq("Dueños", symbols[1].children[1].name)
+end)
+
+test("gd llega al título enlazado", function()
+  local dir = vault_with({
+    ["Rust.margen"] = { "# Rust", "", "Texto.", "", "## Dueños", "", "Uno." },
+    ["Diario.margen"] = { "Ver [[Rust#dueños]]." },
+  })
+  vim.cmd.edit(dir .. "/Diario.margen")
+  settle()
+  keys("0gd")
+  eq(dir .. "/Rust.margen", vim.api.nvim_buf_get_name(0))
+  eq(5, vim.api.nvim_win_get_cursor(0)[1])
+end)
+
 test("una nota lejana no obliga a medir toda la hoja", function()
   local lines = { "# Larga", "", "Aquí.", ">> lejana", "" }
   for i = 1, 1500 do

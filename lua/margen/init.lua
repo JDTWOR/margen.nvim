@@ -26,11 +26,52 @@ M.commands = {
   end,
   notas = function()
     local root, notes = require("margen.vault").notes()
-    vim.ui.select(notes, { prompt = "Hojas" }, function(file)
+    local function name(file)
+      return require("margen.vault").note_name(file)
+    end
+    vim.ui.select(notes, { prompt = "Hojas", format_item = name }, function(file)
       if file then
         vim.cmd.edit(vim.fn.fnameescape(root .. "/" .. file))
       end
     end)
+  end,
+  buscar = function(args)
+    require("margen.vault").search(args)
+  end,
+  enlaces = function()
+    local vault = require("margen.vault")
+    local links = vault.backlinks(api.nvim_buf_get_name(0))
+    if #links == 0 then
+      return vim.notify("margen: ninguna hoja enlaza aquí")
+    end
+    vim.ui.select(links, {
+      prompt = "Enlazan aquí",
+      format_item = function(link)
+        return vault.note_name(vim.fs.basename(link.file)) .. "  " .. vim.trim(link.text)
+      end,
+    }, function(link)
+      if link then
+        vim.cmd.edit(vim.fn.fnameescape(link.file))
+        api.nvim_win_set_cursor(0, { link.line, link.first - 1 })
+      end
+    end)
+  end,
+  renombrar = function(args)
+    local vault = require("margen.vault")
+    local path = api.nvim_buf_get_name(0)
+    if not require("margen.page").get() or not vim.uv.fs_stat(path) then
+      return vim.notify("margen: abre y guarda antes la hoja que quieres renombrar")
+    end
+    local function rename(name)
+      local err = name and vault.rename(path, name)
+      if err then
+        vim.notify("margen: " .. err, vim.log.levels.WARN)
+      end
+    end
+    if args ~= "" then
+      return rename(args)
+    end
+    vim.ui.input({ prompt = "Nuevo nombre: ", default = vault.note_name(vim.fs.basename(path)) }, rename)
   end,
   nota = function()
     require("margen.note").open()
@@ -45,6 +86,10 @@ function M.command(input)
   local action = M.commands[name == "" and "notas" or name]
   if not action then
     return vim.notify("margen: no conozco " .. name, vim.log.levels.WARN)
+  end
+  -- Desde el margen, estas órdenes hablan de la hoja.
+  if vim.tbl_contains({ "enlaces", "renombrar", "foco" }, name) then
+    require("margen.note").leave()
   end
   action(args)
 end
@@ -85,6 +130,7 @@ function M.attach(buf)
   vim.bo[buf].formatlistpat = [[^\s*\%(\d\+[.)]\|[-*+]\)\s\+]]
   vim.bo[buf].comments = "b:-,b:*,b:+"
   pcall(vim.treesitter.start, buf, "markdown")
+  require("margen.lsp").attach(buf)
   local group = api.nvim_create_augroup("margen.buffer." .. buf, {})
   api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP" }, {
     group = group,
@@ -105,8 +151,12 @@ function M.attach(buf)
     buffer = buf,
     callback = function(event)
       vim.fn.mkdir(vim.fs.dirname(vim.fn.fnamemodify(event.match, ":p")), "p")
-      require("margen.vault").forget()
     end,
+  })
+  api.nvim_create_autocmd("BufWritePost", {
+    group = group,
+    buffer = buf,
+    callback = page.saved,
   })
   page.schedule()
 end

@@ -1,6 +1,7 @@
 -- Búsqueda de notas, enlaces `[[nota]]` y nota diaria.
 local config = require("margen.config")
 local markdown = require("margen.markdown")
+local text = require("margen.text")
 
 local M = {}
 
@@ -191,9 +192,14 @@ function M.follow(link, from)
     end
     return
   end
-  local path = M.resolve(link.target, from)
+  local heading = link.target:match("#(.+)$")
+  local own = link.target:sub(1, 1) == "#"
+  local path = own and from or M.resolve(link.target, from)
   if path then
-    return vim.cmd.edit(vim.fn.fnameescape(path))
+    if not own then
+      vim.cmd.edit(vim.fn.fnameescape(path))
+    end
+    return heading and M.jump(heading)
   end
   local name = vim.trim((link.target:gsub("#.*$", "")))
   if name == "" then
@@ -206,12 +212,31 @@ function M.follow(link, from)
   end)
 end
 
+---Lleva el cursor a un título de la hoja actual.
+function M.jump(title)
+  title = vim.trim(title):lower()
+  for _, heading in ipairs(text.parse(vim.api.nvim_buf_get_lines(0, 0, -1, false)).headings) do
+    if heading.text:lower() == title then
+      vim.cmd("normal! m'")
+      vim.api.nvim_win_set_cursor(0, { heading.line, 0 })
+      return vim.cmd("normal! zt")
+    end
+  end
+  vim.notify("margen: no hay un título «" .. title .. "»")
+end
+
 ---Abre una nota nueva con su título. No escribe nada hasta que guardes.
-function M.create(path)
+function M.create(path, title)
   path = path:gsub("%.margen$", "") .. ".margen"
   vim.cmd.edit(vim.fn.fnameescape(path))
   if vim.uv.fs_stat(path) == nil and vim.api.nvim_buf_line_count(0) == 1 and vim.fn.getline(1) == "" then
-    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "# " .. vim.fs.basename(path):gsub("%.margen$", ""), "", "" })
+    vim.api.nvim_buf_set_lines(
+      0,
+      0,
+      -1,
+      false,
+      { "# " .. (title or vim.fs.basename(path):gsub("%.margen$", "")), "", "" }
+    )
     vim.api.nvim_win_set_cursor(0, { 3, 0 })
     -- Una hoja nueva se abre lista para escribir.
     vim.schedule(function()
@@ -221,11 +246,185 @@ function M.create(path)
   M.forget()
 end
 
+---Hojas del vault, la última que tocaste primero.
 function M.notes()
   local root, is_vault = M.root()
-  return root, vim.tbl_filter(function(file)
-    return M.note_name(file) ~= nil
-  end, (M.files(root, is_vault)))
+  local notes, times = {}, {}
+  for _, file in ipairs((M.files(root, is_vault))) do
+    if M.note_name(file) then
+      local stat = vim.uv.fs_stat(root .. "/" .. file)
+      notes[#notes + 1], times[file] = file, stat and stat.mtime.sec + stat.mtime.nsec / 1e9 or 0
+    end
+  end
+  table.sort(notes, function(a, b)
+    if times[a] ~= times[b] then
+      return times[a] > times[b]
+    end
+    return a < b
+  end)
+  return root, notes
+end
+
+---Enlaces de otras hojas hacia `path`: { file, line, first, last, text }.
+function M.backlinks(path)
+  local out = {}
+  local root, is_vault = M.root(path)
+  local stem = vim.fs.basename(path):gsub("%.%w+$", ""):lower()
+  for _, file in ipairs((M.files(root, is_vault))) do
+    local full = root .. "/" .. file
+    local handle = full ~= path and M.note_name(file) and io.open(full, "r")
+    if handle then
+      local content = handle:read("*a")
+      handle:close()
+      -- Resolver un enlace mira el disco: solo se hace con los que pueden ser.
+      local number, fence = 0, false
+      for line in vim.gsplit(content:find("[", 1, true) and content or "", "\n", { plain = true }) do
+        number = number + 1
+        if line:match("^%s*```") or line:match("^%s*~~~") then
+          fence = not fence
+        elseif not fence and line:find("[", 1, true) then
+          for _, link in ipairs(M.links(line)) do
+            local name = link.kind == "note" and vim.fs.basename((link.target:gsub("#.*$", ""))):lower() or ""
+            if vim.startswith(vim.trim(name), stem) and M.resolve(link.target, full) == path then
+              link.file, link.line, link.text = full, number, line
+              out[#out + 1] = link
+            end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
+---Cambia el nombre de una hoja y los enlaces que apuntan a ella.
+---@return string? error
+function M.rename(path, name)
+  name = vim.trim(name):gsub("%.margen$", "")
+  if name == "" or name:find("[/%[%]|#%c]") then
+    return "un nombre no puede llevar / [ ] | ni #"
+  end
+  local ext = path:match("%.(%w+)$")
+  local target = ("%s/%s.%s"):format(vim.fs.dirname(path), name, ext)
+  if target == path then
+    return nil
+  end
+  local old = vim.fs.basename(path):gsub("%.%w+$", "")
+  M.forget()
+  -- Con otra hoja del mismo nombre, los enlaces podrían acabar en ella.
+  if vim.uv.fs_stat(target) or (name:lower() ~= old:lower() and M.resolve(name, path)) then
+    return "ya existe una hoja llamada " .. name
+  end
+  local by_file = {}
+  for _, link in ipairs(M.backlinks(path)) do
+    by_file[link.file] = by_file[link.file] or {}
+    table.insert(by_file[link.file], link)
+  end
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local file = vim.api.nvim_buf_get_name(buf)
+    if vim.bo[buf].modified and (file == path or by_file[file]) then
+      return "guarda antes " .. vim.fs.basename(file)
+    end
+  end
+
+  -- Primero se prepara todo; si algo no se puede leer, no se toca nada.
+  local writes = {}
+  for file, links in pairs(by_file) do
+    local lines = vim.fn.readfile(file, "b")
+    table.sort(links, function(a, b)
+      return a.line > b.line or a.line == b.line and a.first > b.first
+    end)
+    for _, link in ipairs(links) do
+      local line = lines[link.line]
+      local raw = line:sub(link.first, link.last)
+      local head, inside_link, tail
+      if vim.startswith(raw, "[[") then
+        head, inside_link, tail = raw:match("^(%[%[)([^#|%]]*)(.*)$")
+      else
+        head, inside_link, tail = raw:match("^(.*%]%()([^#)]*)(.*)$")
+        inside_link = vim.uri_decode(inside_link)
+      end
+      local folder = inside_link:match("^(.*/)") or ""
+      local suffix = inside_link:lower():match("%." .. ext:lower() .. "%s*$") and "." .. ext or ""
+      local fresh = folder .. name .. suffix
+      if head ~= "[[" then
+        fresh = vim.uri_encode(fresh):gsub("[()]", { ["("] = "%28", [")"] = "%29" })
+      end
+      lines[link.line] = line:sub(1, link.first - 1) .. head .. fresh .. tail .. line:sub(link.last + 1)
+    end
+    writes[file] = lines
+  end
+  local ok, err = vim.uv.fs_rename(path, target)
+  if not ok then
+    return err
+  end
+  local failed = {}
+  for file, lines in pairs(writes) do
+    if not pcall(vim.fn.writefile, lines, file, "b") then
+      failed[#failed + 1] = vim.fs.basename(file)
+    end
+  end
+  M.forget()
+
+  local buf = vim.fn.bufnr("^" .. vim.fn.escape(path, "\\*?[]{},") .. "$")
+  if buf > 0 and vim.api.nvim_buf_is_loaded(buf) then
+    vim.api.nvim_buf_call(buf, function()
+      vim.cmd("silent keepalt file " .. vim.fn.fnameescape(target))
+      -- El título sigue al nombre si eran iguales.
+      local first = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]
+      if first == "# " .. old then
+        vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "# " .. name })
+      end
+      vim.cmd("silent write!")
+    end)
+    -- `:file` deja el nombre viejo como un buffer vacío.
+    local ghost = vim.fn.bufnr("^" .. vim.fn.escape(path, "\\*?[]{},") .. "$")
+    if ghost > 0 and ghost ~= buf then
+      pcall(vim.api.nvim_buf_delete, ghost, {})
+    end
+  end
+  for _, other in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(other) and writes[vim.api.nvim_buf_get_name(other)] then
+      vim.api.nvim_buf_call(other, function()
+        vim.cmd("silent edit!")
+      end)
+    end
+  end
+  if #failed > 0 then
+    return "no pude actualizar los enlaces de " .. table.concat(failed, ", ")
+  end
+end
+
+---Busca un texto en todas las hojas.
+function M.search(query)
+  local root = M.root()
+  local ok, snacks = pcall(require, "snacks")
+  if ok and snacks.picker then
+    return snacks.picker.grep({ cwd = root, glob = { "*.margen", "*.md" }, search = query })
+  end
+  if query == "" then
+    return vim.ui.input({ prompt = "Buscar en las hojas: " }, function(input)
+      if input and input ~= "" then
+        M.search(input)
+      end
+    end)
+  end
+  if vim.fn.executable("rg") == 0 then
+    return vim.notify("margen: buscar necesita ripgrep", vim.log.levels.WARN)
+  end
+  local args =
+    { "rg", "--vimgrep", "--smart-case", "--fixed-strings", "-g", "*.margen", "-g", "*.md", "--", query, root }
+  local result = vim.system(args, { text = true, timeout = 5000 }):wait()
+  vim.fn.setqflist({}, " ", {
+    title = "Hojas: " .. query,
+    lines = vim.split(result.stdout or "", "\n", { trimempty = true }),
+    efm = "%f:%l:%c:%m",
+  })
+  if #vim.fn.getqflist() == 0 then
+    vim.notify("margen: sin resultados para " .. query)
+  else
+    vim.cmd("botright copen")
+  end
 end
 
 ---Primeras líneas de texto de una nota, para asomarla en el margen.

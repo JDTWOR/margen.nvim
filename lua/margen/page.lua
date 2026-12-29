@@ -177,10 +177,11 @@ function M.update()
         local page = pages[win]
         if not page or page.buf ~= api.nvim_win_get_buf(win) then
           page = page or { win = win }
+          page.buf = api.nvim_win_get_buf(win)
           M.below_title(win)
+          M.refresh_backlinks(page)
         end
         pages[win] = page
-        page.buf = api.nvim_win_get_buf(win)
         layout(page)
         set_options(win, PAGE)
       end
@@ -380,6 +381,58 @@ function M.row_of(page, line, view)
   end
 end
 
+---Hojas que enlazan a esta, junto al título. No están en el archivo.
+function M.place_backlinks(page, view, blocks, width, height)
+  local heading = page.doc.headings[1]
+  local row = heading and #(page.backlinks or {}) > 0 and M.row_of(page, heading.line, view)
+  if not row then
+    return
+  end
+  local names = vim.list_slice(page.backlinks, 1, 5)
+  local more = #page.backlinks - #names
+  local line = "← " .. table.concat(names, ", ") .. (more > 0 and (" y %d más"):format(more) or "")
+  local body = { images = {}, lines = {} }
+  for _, piece in ipairs(markdown.render({ line }, width).lines) do
+    body.lines[#body.lines + 1] = { text = piece.text, hls = { { 0, #piece.text, "MargenPreview" } } }
+  end
+  local limit = height
+  for _, block in ipairs(blocks) do
+    if block.row <= row and block.row + block.height > row then
+      row = block.row + block.height + 1
+    elseif block.row > row then
+      limit = math.min(limit, block.row - 1)
+    end
+  end
+  body.lines = vim.list_slice(body.lines, 1, math.min(3, limit - row))
+  if #body.lines > 0 then
+    blocks[#blocks + 1] = { row = row, height = #body.lines, body = body, preview = true }
+  end
+end
+
+---Vuelve a mirar qué hojas enlazan aquí: al abrir y al guardar cualquiera.
+function M.refresh_backlinks(page)
+  local names, seen = {}, {}
+  local path = api.nvim_buf_get_name(page.buf)
+  for _, link in ipairs(path ~= "" and vault.backlinks(path) or {}) do
+    local name = vault.note_name(vim.fs.basename(link.file))
+    if not seen[link.file] then
+      seen[link.file] = true
+      names[#names + 1] = name
+    end
+  end
+  page.backlinks = names
+end
+
+function M.saved()
+  vault.forget()
+  for win, page in pairs(pages) do
+    if valid(win) and api.nvim_buf_is_valid(page.buf) then
+      M.refresh_backlinks(page)
+    end
+  end
+  M.draw()
+end
+
 local function draw_margin(page, view, wanted, covers)
   local width = math.min(config.options.margin.width, api.nvim_win_get_width(page.right)) - GAP - 3
   local height = api.nvim_win_get_height(page.right)
@@ -441,6 +494,8 @@ local function draw_margin(page, view, wanted, covers)
       end
     end
   end
+
+  M.place_backlinks(page, view, blocks, width, height)
 
   local out, hls = {}, {}
   for i = 1, height do
