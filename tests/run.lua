@@ -245,6 +245,26 @@ test("sin sitio, la nota queda debajo del párrafo", function()
   end
 end)
 
+test("una nota lejana no obliga a medir toda la hoja", function()
+  local lines = { "# Larga", "", "Aquí.", ">> lejana", "" }
+  for i = 1, 1500 do
+    vim.list_extend(lines, { "Párrafo " .. i .. " con **negrita**.", "" })
+  end
+  local page = open("larga.margen", lines)
+  local measured, original = 0, vim.api.nvim_win_text_height
+  vim.api.nvim_win_text_height = function(win, opts)
+    measured = math.max(measured, opts.end_row - opts.start_row)
+    return original(win, opts)
+  end
+  keys("G")
+  page_module.draw() -- Aún no se ha enterado de que el cursor se movió.
+  page_module.cursor_moved()
+  page_module.draw()
+  vim.api.nvim_win_text_height = original
+  assert(measured <= 60, measured)
+  eq(#lines, page.cursor)
+end)
+
 vim.fn.delete(tmp, "rf")
 print(("%d bien, %d mal"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

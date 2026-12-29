@@ -16,6 +16,8 @@ local ns_margin = api.nvim_create_namespace("margen.margin")
 
 local GAP = 3 -- Aire entre el texto y la barra del margen.
 local TITLE_ROWS = { 3, 2 }
+-- Medir líneas fuera de pantalla obliga a Neovim a analizarlas una a una.
+local FAR = 60
 
 ---@class margen.Page
 ---@field win integer
@@ -372,7 +374,7 @@ function M.row_of(page, line, view)
   local hidden = math.floor((view.skipcol or 0) / api.nvim_win_get_width(win))
   if line == view.topline then
     return view.topfill - hidden
-  elseif line < view.topline then
+  elseif line < view.topline and view.topline - line <= FAR then
     local height = api.nvim_win_text_height(win, { start_row = line - 1, end_row = view.topline - 2 }).all
     return view.topfill - height - hidden
   end
