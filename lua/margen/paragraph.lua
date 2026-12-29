@@ -14,6 +14,12 @@ end
 ---Última línea de las notas de `row`; es `row` si no tiene. Todo en base 1.
 ---@param doc? table el resultado de `text.parse(lines)`
 function M.last(lines, row, doc)
+  -- Un diagrama dibujado también es una sola cosa: su texto está oculto.
+  local page = require("margen.page").get()
+  local hidden = page and page.hidden or {}
+  while hidden[row + 1] do
+    row = row + 1
+  end
   local following = lines[row + 1]
   if not following or not text.note(following) then
     return row
@@ -185,7 +191,9 @@ function M.move(step)
       return
     end
     other_first = other_last
-    while other_first > 1 and doc.is_note[other_first] do
+    local page = require("margen.page").get()
+    local hidden = page and page.hidden or {}
+    while other_first > 1 and (doc.is_note[other_first] or hidden[other_first]) do
       other_first = other_first - 1
     end
   end

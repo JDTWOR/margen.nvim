@@ -192,6 +192,36 @@ local function png(key, args, stdin)
   return entry
 end
 
+function M.ready()
+  on_ready()
+end
+
+---Prepara un dibujo vectorial { svg, w, h }. La letra queda del tamaño del texto.
+function M.svg(drawing, width, max_rows)
+  local unit = M.cell()
+  local scale = math.min(unit.h / 21, width * unit.w / drawing.w, max_rows * unit.h / drawing.h)
+  local density = math.max(24, math.floor(96 * scale + 0.5))
+  local entry = png(table.concat({ "svg", density, drawing.svg }, "\n"), {
+    "-background",
+    "none",
+    "-density",
+    tostring(density),
+    "svg:-",
+  }, function()
+    return drawing.svg
+  end)
+  if entry.state == "error" then
+    return nil, "ImageMagick no pudo leer el dibujo"
+  end
+  return entry.state == "ready"
+      and {
+        path = entry.path,
+        cols = math.max(1, math.min(width, math.ceil(drawing.w * scale / unit.w))),
+        rows = math.max(1, math.min(max_rows, math.ceil(drawing.h * scale / unit.h))),
+      }
+    or nil
+end
+
 ---Prepara una imagen. Devuelve el hueco aunque aún se convierta.
 function M.picture(path, width, max_rows)
   if not M.supported() then

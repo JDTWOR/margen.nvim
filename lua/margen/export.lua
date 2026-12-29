@@ -1,5 +1,6 @@
 -- Una hoja en PDF, con sus notas al margen. Se maqueta en HTML y la imprime un
 -- navegador de la familia de Chromium.
+local diagram = require("margen.diagram")
 local markdown = require("margen.markdown")
 local text = require("margen.text")
 local vault = require("margen.vault")
@@ -138,7 +139,15 @@ function M.html(lines, from)
       if body[#body] and body[#body]:match("^%s*[`~]+%s*$") then
         table.remove(body)
       end
-      row(first, last, "<pre>" .. escape(table.concat(body, "\n")) .. "</pre>")
+      local lang = text.language(lines[group])
+      local svg = diagram.engine(lang) and diagram.svg(lang, body)
+      -- Como imagen, el SVG no puede ejecutar nada ni cargar otros archivos.
+      row(
+        first,
+        last,
+        svg and '<p><img src="data:image/svg+xml;base64,' .. vim.base64.encode(svg) .. '"></p>'
+          or "<pre>" .. escape(table.concat(body, "\n")) .. "</pre>"
+      )
     elseif headings[i] then
       local level = headings[i].level
       row(i, i, ("<h%d>%s</h%d>"):format(level, inline(headings[i].text), level))

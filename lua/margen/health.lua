@@ -27,6 +27,11 @@ function M.check()
   else
     health.info("Esta terminal no muestra imágenes: los títulos se ven en texto")
   end
+  if require("margen.diagram").available() then
+    health.ok("Diagramas (mmdr)")
+  else
+    health.info("Para dibujar diagramas: cargo install --locked mermaid-rs-renderer")
+  end
   if require("margen.export").browser() then
     health.ok("Navegador para `:Margen pdf`")
   else

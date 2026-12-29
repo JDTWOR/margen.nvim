@@ -64,6 +64,35 @@ function M.parse(lines)
   return doc
 end
 
+---Lenguaje escrito tras las comillas, en minúsculas.
+function M.language(line)
+  return (line:match("^%s*[`~]+%s*{?%.?([%w_+#%-]*)") or ""):lower()
+end
+
+---Bloque de código que contiene `row`: { first, last, closed, mark, lang, lines }.
+---`last` es la línea que lo cierra, o la última si no está cerrado.
+function M.block(lines, row, doc)
+  doc = doc or M.parse(lines)
+  local first = doc.code[row]
+  if not first then
+    return nil
+  end
+  local last = first
+  while doc.code[last + 1] == first do
+    last = last + 1
+  end
+  local mark = lines[first]:match("^%s*([`~]+)")
+  local closed = last > first and vim.startswith(vim.trim(lines[last]), mark)
+  return {
+    first = first,
+    last = last,
+    closed = closed,
+    mark = mark,
+    lang = M.language(lines[first]),
+    lines = vim.list_slice(lines, first + 1, closed and last - 1 or last),
+  }
+end
+
 ---Primera y última línea del párrafo que contiene `at`.
 function M.paragraph(lines, at)
   local first, last = at, at

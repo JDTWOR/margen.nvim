@@ -2,11 +2,12 @@
 -- derecha. Los lados son ventanas auxiliares porque en Neovim el texto solo se
 -- ajusta al ancho de su ventana. El buffer es el de siempre: nada se copia.
 local config = require("margen.config")
+local diagram = require("margen.diagram")
 local highlights = require("margen.highlights")
 local image = require("margen.image")
 local markdown = require("margen.markdown")
-local text = require("margen.text")
 local tables = require("margen.table")
+local text = require("margen.text")
 local vault = require("margen.vault")
 
 local api = vim.api
@@ -276,6 +277,84 @@ local function render_note(page, lines, width, plain, group)
   return body
 end
 
+---Bloques de código con su fondo y su lenguaje, y diagramas ya dibujados.
+function M.decorate_code(page, doc, lines, width, mark)
+  local drawn = page.drawn or {}
+  page.drawn = {}
+  local at, index = 1, 0
+  while at <= #lines do
+    local block = doc.code[at] and text.block(lines, at, doc)
+    if block then
+      local first, last = block.first, block.last
+      local editing = page.reveal and page.reveal >= first and page.reveal <= last
+      local picture, problem
+      if block.closed and diagram.engine(block.lang) then
+        index = index + 1
+        picture, problem = diagram.picture(block.lang, block.lines, width, config.options.images.diagram_rows)
+        -- Mientras se redibuja, o si hay un error, sigue el último que salió bien.
+        picture = picture or drawn[index]
+        page.drawn[index] = picture
+        if page.editor then
+          page.editor:status(first, problem)
+        end
+      end
+      if picture and not editing then
+        page.pictures[#page.pictures + 1] = { line = first, picture = picture }
+        local below = {}
+        for row = 2, picture.rows do
+          below[row - 1] = { { " " } }
+        end
+        if problem then
+          below[#below + 1] = { { problem, "DiagnosticError" } }
+        end
+        mark(first, 0, {
+          end_col = #lines[first],
+          conceal = "",
+          virt_lines = #below > 0 and below or nil,
+          priority = 230,
+        })
+        mark(first + 1, 0, { end_row = last - 1, conceal_lines = "" })
+        for i = first + 1, last do
+          page.hidden[i] = first
+        end
+      else
+        for i = first, last do
+          mark(i, 0, { line_hl_group = "MargenCode", priority = 50 })
+          if block.lang == "" and #lines[i] > 0 then
+            mark(i, 0, { end_col = #lines[i], hl_group = "MargenCodeText", priority = 150 })
+          end
+        end
+        if first ~= page.reveal then
+          mark(first, 0, { end_col = #lines[first], conceal = "", priority = 230 })
+        end
+        if first ~= page.reveal and block.lang ~= "" then
+          mark(first, 0, {
+            virt_text = { { block.lang .. " ", { "MargenCode", "MargenCodeLabel" } } },
+            virt_text_pos = "right_align",
+          })
+        end
+        if block.closed and last ~= page.reveal then
+          mark(last, 0, { end_col = #lines[last], conceal = "", priority = 230 })
+          if problem then
+            mark(
+              last,
+              0,
+              { virt_text = { { problem, { "MargenCode", "DiagnosticError" } } }, virt_text_pos = "overlay" }
+            )
+          end
+        end
+      end
+      at = last
+    end
+    at = at + 1
+  end
+end
+
+---Líneas que no se ven: las notas y el texto de un diagrama ya dibujado.
+local function concealed(page, line)
+  return page.doc.is_note[line] or (page.hidden or {})[line] ~= nil
+end
+
 ---Marca el buffer: títulos, símbolos ocultos y notas fuera del texto.
 function M.decorate(page)
   local buf = page.buf
@@ -290,7 +369,9 @@ function M.decorate(page)
   if api.nvim_get_current_win() == page.win and api.nvim_get_mode().mode:match("^[iR]") then
     page.reveal = cursor
   elseif page.reveal ~= cursor then
-    page.reveal = nil
+    -- Dentro del mismo bloque se sigue viendo el texto.
+    local block = page.reveal and doc.code[cursor]
+    page.reveal = block and doc.code[page.reveal] == block and cursor or nil
   end
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   local function mark(line, col, opts)
@@ -370,6 +451,10 @@ function M.decorate(page)
       end
     end
   end
+  page.pictures = {}
+  page.hidden = {}
+  M.decorate_code(page, doc, lines, width, mark)
+
   for i in pairs(doc.rules) do
     if i ~= page.reveal then
       mark(i, 0, { end_col = #lines[i], conceal = "", priority = 220 })
@@ -378,7 +463,6 @@ function M.decorate(page)
   end
 
   -- Una imagen sola en su línea se ve en el texto.
-  page.pictures = {}
   for i, line in ipairs(image.supported() and lines or {}) do
     local target = not doc.is_note[i] and not doc.code[i] and line:find("![", 1, true) and markdown.image_target(line)
     local path = target and vault.resolve(target, api.nvim_buf_get_name(buf))
@@ -457,7 +541,7 @@ end
 ---Es negativa si quedó por encima.
 function M.row_of(page, line, view)
   local win = page.win
-  if line > view.topline and page.doc.is_note[view.topline] then
+  if line > view.topline and concealed(page, view.topline) then
     -- `screenpos()` se equivoca si la primera línea está oculta y tiene líneas
     -- virtuales encima; la altura acumulada no.
     local range = { start_row = view.topline - 1, start_vcol = 0, end_row = line - 2 }
@@ -737,17 +821,21 @@ end
 ---Las notas no están en el texto: el cursor las salta.
 function M.skip_notes(page, from)
   local line = api.nvim_win_get_cursor(page.win)[1]
-  if not page.doc or not page.doc.is_note[line] then
+  if not page.doc or not concealed(page, line) then
     return
+  end
+  local first = page.hidden[line]
+  if first and (from == line or not from) then
+    return api.nvim_win_set_cursor(page.win, { first, 0 })
   end
   local step = line >= (from or 0) and 1 or -1
   local at = line
-  while page.doc.is_note[at] do
+  while concealed(page, at) do
     at = at + step
   end
   if at < 1 or at > #page.lines then
     at, step = line, -step
-    while page.doc.is_note[at] do
+    while concealed(page, at) do
       at = at + step
     end
   end
@@ -796,6 +884,10 @@ function M.insert_leave()
       page.reveal = nil
       page.col = api.nvim_win_get_cursor(page.win)[2]
       M.decorate(page)
+      if page.hidden[page.cursor] then
+        M.skip_notes(page, page.cursor)
+        M.decorate(page)
+      end
     end
   end)
 end
@@ -860,6 +952,9 @@ function M.enter()
   local toggled = require("margen.list").toggle(line)
   if toggled and vim.bo.modifiable then
     return api.nvim_set_current_line(toggled)
+  end
+  if require("margen.code").open() then
+    return
   end
   vim.cmd("normal! " .. vim.v.count1 .. vim.keycode("<CR>"))
 end

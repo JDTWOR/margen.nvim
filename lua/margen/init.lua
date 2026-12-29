@@ -107,6 +107,14 @@ M.commands = {
       vim.ui.open(path)
     end)
   end,
+  codigo = function()
+    if not require("margen.code").open() then
+      vim.notify("margen: pon el cursor en un bloque de código")
+    end
+  end,
+  copiar = function()
+    require("margen.code").copy()
+  end,
   tabla = function(args)
     require("margen.table").insert(args)
   end,
@@ -140,6 +148,23 @@ function M.complete(lead)
   end, vim.tbl_keys(M.commands))
   table.sort(names)
   return names
+end
+
+---Colores de tree-sitter, sin que esconda las líneas ``` de un bloque: ahí va
+---el nombre del lenguaje.
+function M.highlight(buf)
+  local ok = pcall(function()
+    local source = {}
+    for _, file in ipairs(vim.treesitter.query.get_files("markdown", "highlights")) do
+      vim.list_extend(source, vim.fn.readfile(file))
+    end
+    local query = table.concat(source, "\n"):gsub('%(#set! conceal_lines "[^"]*"%)', "")
+    vim.treesitter.highlighter.new(vim.treesitter.get_parser(buf, "markdown"), { queries = { markdown = query } })
+    vim.b[buf].ts_highlight = true
+  end)
+  if not ok then
+    pcall(vim.treesitter.start, buf, "markdown")
+  end
 end
 
 ---Teclas y opciones de una hoja.
@@ -181,6 +206,9 @@ function M.attach(buf)
       paragraph.join_visual(key)
     end, "unir párrafos")
   end
+  map("n", keys.copy, function()
+    require("margen.code").copy()
+  end, "copiar el bloque de código")
   map({ "n", "i" }, keys.paste, M.commands.pegar, "pegar una captura")
   map({ "n", "i" }, keys.move_down, function()
     paragraph.move(1)
@@ -200,7 +228,7 @@ function M.attach(buf)
   vim.bo[buf].shiftwidth = 2
   -- Las listas las sigue `margen.list`, que también entiende tareas y números.
   vim.bo[buf].comments = ""
-  pcall(vim.treesitter.start, buf, "markdown")
+  M.highlight(buf)
   require("margen.lsp").attach(buf)
   local group = api.nvim_create_augroup("margen.buffer." .. buf, {})
   api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP" }, {

@@ -677,6 +677,79 @@ test("una tabla se escribe con Tab y Enter y queda alineada", function()
   eq({ "```", "| a |", "x", "```" }, buffer())
 end)
 
+test("un bloque de código se edita aparte y vuelve a la hoja", function()
+  local page = open("bloque.margen", { "Uno.", "", "```lua", "local a = 1", "```", "", "Dos." })
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  keys("<CR>")
+  eq("lua", vim.bo.filetype)
+  keys("olocal b = 2<Esc>")
+  vim.cmd.doautocmd("TextChanged") -- Sin bucle principal, Neovim no lo lanza.
+  eq(
+    { "```lua", "local a = 1", "local b = 2", "```" },
+    vim.list_slice(vim.api.nvim_buf_get_lines(page.buf, 0, -1, false), 3, 6)
+  )
+  -- Si el código trae sus propias comillas, el bloque no se rompe.
+  keys("o```<Esc>")
+  settle()
+  keys("<Esc>")
+  settle()
+  eq(page.win, vim.api.nvim_get_current_win())
+  eq({ "````lua", "local a = 1", "local b = 2", "```", "````" }, vim.list_slice(buffer(), 3, 7))
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  keys("gy")
+  eq({ "local a = 1", "local b = 2", "```" }, vim.fn.getreg('"', 1, true))
+end)
+
+test("los diagramas se escriben con frases", function()
+  local diagram = require("margen.diagram")
+  eq(
+    'graph LR\n  n1["Idea"]\n  n2{"¿Vale 100%?"}\n  n1 --> n2\n  n3["Hoja"]\n  n2 -.->|sí ¦ claro| n3',
+    (diagram.translate("flujo", { "Idea -> ¿Vale 100%?", "", "¿Vale 100%? --> Hoja: sí | claro" }))
+  )
+  eq(
+    "sequenceDiagram\n  participant p1 as Ana\n  participant p2 as Luis\n  p1->>p2: hola: ¿qué tal?\n  p2-->>p1: bien",
+    (diagram.translate("secuencia", { "Ana -> Luis: hola: ¿qué tal?", "Luis --> Ana: bien" }))
+  )
+  eq(
+    'mindmap\n  m1(("Rust"))\n    m2["Dueños"]\n    m3["Tipos"]',
+    (diagram.translate("mapa", { "Rust", "  - Dueños", "  - Tipos" }))
+  )
+  local _, problem = diagram.translate("flujo", { "A -> B", "B -> " })
+  eq("línea 2: falta un nombre junto a la flecha", problem)
+  eq(nil, diagram.engine("rust"))
+  if diagram.available() then
+    for lang, lines in pairs({ flujo = { "A -> B: x" }, secuencia = { "A -> B: x" }, mapa = { "A", "  B" } }) do
+      local svg = diagram.svg(lang, lines)
+      eq(true, svg ~= nil and svg:match('^<svg[^>]*width="[%d.]+"') ~= nil)
+    end
+  end
+end)
+
+test("un diagrama dibujado se borra y se salta entero", function()
+  local diagram = require("margen.diagram")
+  local original = diagram.picture
+  diagram.picture = function()
+    return { path = "x.png", cols = 10, rows = 4 }
+  end
+  local page = open("dibujo.margen", { "Uno.", "", "```flujo", "A -> B", "```", "", "Dos." })
+  vim.api.nvim_win_set_cursor(0, { 3, 0 })
+  settle()
+  local seen = { page.hidden[3] or 0, page.hidden[4], page.hidden[5] }
+  keys("j")
+  require("margen.page").cursor_moved()
+  local after = vim.fn.line(".")
+  keys("k")
+  require("margen.page").cursor_moved()
+  local back = vim.fn.line(".")
+  keys("dd")
+  settle()
+  local rest = buffer()
+  diagram.picture = original
+  eq({ 0, 3, 3 }, seen)
+  eq({ 6, 3 }, { after, back })
+  eq({ "Uno.", "", "", "Dos." }, rest)
+end)
+
 vim.fn.delete(tmp, "rf")
 print(("%d bien, %d mal"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

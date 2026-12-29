@@ -16,6 +16,7 @@ Una hoja para escribir y un margen para pensar, dentro de Neovim.
 - **Es tu buffer de siempre.** Texto centrado, sin cajas ni modos nuevos. Deshacer, `:w` y tus motions funcionan igual.
 - **Títulos con letra de libro.** Son grandes de verdad y vuelven a ser texto mientras los editas. Cada nivel toma un color distinto de tu tema.
 - **El margen acompaña.** Notas, imágenes y un trozo de la hoja enlazada, a la altura del párrafo. Si mueves, copias o borras un párrafo, sus notas van con él.
+- **Dibuja lo que cuentas.** `Idea -> Hoja` en un bloque `flujo` se ve como un diagrama con los colores de tu tema.
 - **Se lee como un libro.** Tablas alineadas, imágenes en el texto, citas y listas, sin tocar lo que hay en el archivo.
 - **Los símbolos desaparecen** salvo en la línea que estás escribiendo.
 
@@ -24,7 +25,7 @@ Una hoja para escribir y un margen para pensar, dentro de Neovim.
 
 ## Instalación
 
-Necesita Neovim 0.12+. Los títulos grandes y las imágenes piden ImageMagick 7 y una terminal con el protocolo gráfico de kitty; sin ellos se ven en texto. Buscar usa ripgrep; las capturas, wl-clipboard o xclip; el PDF, Chromium o Chrome. `:checkhealth margen` dice qué falta.
+Necesita Neovim 0.12+. Los títulos grandes y las imágenes piden ImageMagick 7 y una terminal con el protocolo gráfico de kitty; sin ellos se ven en texto. Buscar usa ripgrep; las capturas, wl-clipboard o xclip; el PDF, Chromium o Chrome. Los diagramas usan [mmdr](https://github.com/1jehuang/mermaid-rs-renderer), hecho en Rust y sin navegador: `cargo install --locked mermaid-rs-renderer`. `:checkhealth margen` dice qué falta.
 
 ```lua
 {
@@ -52,7 +53,7 @@ local function links()
   return before:find("%[%[[^%]]*$") and { "lsp" } or {}
 end
 -- opts de blink.cmp
-{ sources = { per_filetype = { margen = links, margennota = links } } }
+{ sources = { per_filetype = { margen = links, margennota = links, margendiagrama = {} } } }
 ```
 
 ## El formato
@@ -69,6 +70,35 @@ Llevo dos semanas peleando con el borrow checker.
 
 Cada párrafo es una sola línea; la hoja la ajusta al ancho.
 
+## Diagramas
+
+Un bloque de código con uno de estos nombres se dibuja. Con `Enter` se abre su texto en el margen y el dibujo cambia mientras escribes. Si algo no se entiende, sigue el último dibujo bueno y se dice qué línea falla.
+
+````text
+```flujo
+Idea -> ¿Vale la pena?
+¿Vale la pena? -> Hoja nueva: sí
+¿Vale la pena? --> Papelera: no
+```
+
+```secuencia
+Navegador -> API: POST /login
+API --> Navegador: 200 y cookie
+```
+
+```mapa
+Rust
+  Dueños
+    Prestar
+  Tipos
+```
+````
+
+- **`flujo`**: lo que acaba en `?` es una decisión y lo que va entre `( )`, un principio o un final. Las flechas son `->`, `-->` (discontinua), `<->` y `--` (sin punta), siempre entre espacios. Si no cabe a lo ancho va hacia abajo; una línea `abajo` o `derecha` lo fija.
+- **`secuencia`**: `->` pregunta y `-->` responde.
+- **`mapa`**: la primera línea es el centro y la sangría hace las ramas.
+- **`mermaid`**: para todo lo demás, con la sintaxis de siempre.
+
 ## Teclas
 
 | Tecla | Acción |
@@ -76,7 +106,9 @@ Cada párrafo es una sola línea; la hoja la ajusta al ancho.
 | `Tab` | Escribir al lado de este párrafo. `Tab` o `Esc` vuelven |
 | `Alt-m` | Lo mismo sin dejar de escribir |
 | `gd` | Abrir el enlace `[[hoja]]` o `[[hoja#título]]`, o crear la hoja |
-| `Enter` | En una tarea, marcarla. En un enlace, abrirlo |
+| `Enter` | En una tarea, marcarla. En un enlace, abrirlo. En un bloque de código o un diagrama, editarlo aparte; `Esc` vuelve |
+| `gy` | Copiar el bloque de código, sin las comillas |
+| `Tab`, `S-Tab` y `Enter` al escribir en una tabla | Celda siguiente, anterior y fila nueva. En una fila vacía, `Enter` termina la tabla |
 | `Enter` y `o` en una lista | Seguirla. En un punto vacío, `Enter` la termina |
 | `Tab` y `S-Tab` al escribir en una lista | Bajar y subir de nivel |
 | `Alt-j` y `Alt-k` | Mover el párrafo con sus notas |
@@ -97,6 +129,9 @@ También responden las teclas de LSP que ya uses para títulos (`gO`) y referenc
 | `:Margen renombrar {nombre}` | Cambiar el nombre de la hoja y los enlaces que apuntan a ella |
 | `:Margen historial` | Volver a una versión anterior de la hoja |
 | `:Margen recuperar` | Traer de vuelta una hoja borrada |
+| `:Margen tabla 3x4` | Tabla vacía de 3 columnas y 4 filas |
+| `:Margen columna nueva` | Columna a la derecha. También `borrar`, `izquierda` y `derecha` |
+| `:Margen codigo`, `:Margen copiar` | Editar o copiar el bloque del cursor |
 | `:Margen pdf` | Crear un PDF junto a la hoja, con sus notas al margen |
 | `:Margen pegar`, `:Margen nota`, `:Margen foco` | Pegar una imagen, escribir al lado, atenuar el resto |
 
@@ -114,13 +149,14 @@ require("margen").setup({
   page = { width = 66 },
   margin = { width = 34 },
   title = { font = "Noto Serif Display", weight = "bold" },
-  images = { enabled = "auto", max_rows = 12 },
+  images = { enabled = "auto", max_rows = 12, diagram_rows = 24 },
   keys = {
     margin = "<Tab>",
     margin_insert = "<M-m>",
     move_down = "<M-j>",
     move_up = "<M-k>",
     paste = "<M-p>",
+    copy = "gy",
     toggle = "<CR>",
   },
 })
@@ -135,6 +171,6 @@ vim.api.nvim_set_hl(0, "MargenTitle1", { fg = "#b57bff", bold = true })
 ## Límites
 
 - `"_dd` borra el párrafo pero deja su nota: Neovim no avisa de lo que va al registro vacío.
-- Una tabla más ancha que la hoja se ve sin alinear.
+- Una tabla con tantas columnas que no caben ni partiendo el texto se ve sin alinear.
 - En ventanas estrechas las notas van debajo del párrafo, sin imágenes.
 - Neovim ajusta las líneas contando los símbolos ocultos: una línea con un enlace largo puede quedar más corta.
