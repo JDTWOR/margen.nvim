@@ -71,6 +71,7 @@ function M.jot(idea, context)
     vim.fn.mkdir(vim.fs.dirname(path), "p")
     vim.fn.writefile(vim.list_extend(vim.list_slice(lines, 1, last), added), path)
     vault.forget()
+    require("margen.history").touch()
   end
   vim.notify("Apuntado en " .. title)
 end

@@ -3,6 +3,7 @@ local M = {}
 M.defaults = {
   -- Carpeta de tus notas. La usan `:Margen nueva` y `:Margen notas`.
   vault = nil,
+  history = false, -- Guarda versiones de `vault` con git, solo en tu equipo.
   daily = { folder = "diario" }, -- Dentro de `vault`.
   page = { width = 66 },
   margin = { width = 34 },

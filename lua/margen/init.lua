@@ -89,6 +89,12 @@ M.commands = {
     end
     vim.ui.input({ prompt = "Nuevo nombre: ", default = vault.note_name(vim.fs.basename(path)) }, rename)
   end,
+  historial = function()
+    require("margen.history").pick_version()
+  end,
+  recuperar = function()
+    require("margen.history").pick_deleted()
+  end,
   nota = function()
     require("margen.note").open()
   end,
@@ -104,7 +110,7 @@ function M.command(input)
     return vim.notify("margen: no conozco " .. name, vim.log.levels.WARN)
   end
   -- Desde el margen, estas órdenes hablan de la hoja.
-  if vim.tbl_contains({ "enlaces", "renombrar", "foco" }, name) then
+  if vim.tbl_contains({ "enlaces", "renombrar", "foco", "historial" }, name) then
     require("margen.note").leave()
   end
   action(args)
@@ -203,8 +209,12 @@ function M.attach(buf)
   api.nvim_create_autocmd("BufWritePost", {
     group = group,
     buffer = buf,
-    callback = page.saved,
+    callback = function()
+      page.saved()
+      require("margen.history").touch()
+    end,
   })
+  require("margen.history").touch()
   page.schedule()
 end
 
@@ -240,6 +250,9 @@ function M.start()
     vim.schedule(page.bounce)
   end)
   on("QuitPre", page.before_quit)
+  on("VimLeavePre", function()
+    require("margen.history").commit(true)
+  end)
   on({ "VimLeavePre", "VimSuspend" }, image.clear)
 
   local pending = false
