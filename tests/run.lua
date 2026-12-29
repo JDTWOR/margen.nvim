@@ -89,6 +89,19 @@ test("guardar una hoja nueva crea su carpeta", function()
   eq("# Hoja nueva", vim.fn.readfile(tmp .. "/sub/Hoja nueva.margen")[1])
 end)
 
+test("cada nivel de título tiene su color, distinto del de los enlaces", function()
+  local colors = require("margen.highlights").title_colors
+  for name, fg in pairs({ Constant = 0xB57BFF, Special = 0xFF5CC0, DiagnosticWarn = 0xFFA94D, Identifier = 0xD3B5FF }) do
+    vim.api.nvim_set_hl(0, name, { fg = fg })
+  end
+  vim.api.nvim_set_hl(0, "@markup.link", { fg = 0x4FE3FF })
+  eq({ 0xB57BFF, 0xFF5CC0, 0xFFA94D, 0xD3B5FF }, colors())
+  -- Si dos grupos del tema coinciden, se busca otro.
+  vim.api.nvim_set_hl(0, "Special", { fg = 0xB57BFF })
+  vim.api.nvim_set_hl(0, "String", { fg = 0xF3FF6B })
+  eq(0xF3FF6B, colors()[2])
+end)
+
 test("reparte el ancho exacto en cualquier ventana", function()
   for total = 1, 300 do
     local left, right, with_margin = page_module.measure(total)

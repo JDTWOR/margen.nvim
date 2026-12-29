@@ -14,7 +14,7 @@ Una hoja para escribir y un margen para pensar, dentro de Neovim.
 ```
 
 - **Es tu buffer de siempre.** Texto centrado, sin cajas ni modos nuevos. Deshacer, `:w` y tus motions funcionan igual.
-- **Títulos con letra de libro.** Son grandes de verdad y vuelven a ser texto cuando pones el cursor encima.
+- **Títulos con letra de libro.** Son grandes de verdad y vuelven a ser texto mientras los editas. Cada nivel toma un color distinto de tu tema.
 - **El margen acompaña.** Notas, imágenes y un trozo de la hoja enlazada, a la altura del párrafo.
 - **Los símbolos desaparecen** salvo en la línea que estás escribiendo.
 
@@ -72,6 +72,12 @@ require("margen").setup({
   images = { enabled = "auto", max_rows = 12 },
   keys = { margin = "<Tab>", margin_insert = "<M-m>" },
 })
+```
+
+Los colores de los títulos son los grupos `MargenTitle1` a `MargenTitle4`:
+
+```lua
+vim.api.nvim_set_hl(0, "MargenTitle1", { fg = "#b57bff", bold = true })
 ```
 
 ## Límites

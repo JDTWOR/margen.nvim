@@ -213,6 +213,10 @@ function M.create(path)
   if vim.uv.fs_stat(path) == nil and vim.api.nvim_buf_line_count(0) == 1 and vim.fn.getline(1) == "" then
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { "# " .. vim.fs.basename(path):gsub("%.margen$", ""), "", "" })
     vim.api.nvim_win_set_cursor(0, { 3, 0 })
+    -- Una hoja nueva se abre lista para escribir.
+    vim.schedule(function()
+      vim.cmd("startinsert!")
+    end)
   end
   M.forget()
 end

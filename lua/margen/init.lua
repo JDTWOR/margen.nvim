@@ -93,11 +93,13 @@ function M.attach(buf)
       page.changed(buf)
     end,
   })
-  api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "InsertLeave" }, {
+  api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
     group = group,
     buffer = buf,
     callback = page.cursor_moved,
   })
+  api.nvim_create_autocmd("InsertEnter", { group = group, buffer = buf, callback = page.insert_enter })
+  api.nvim_create_autocmd("InsertLeave", { group = group, buffer = buf, callback = page.insert_leave })
   api.nvim_create_autocmd("BufWritePre", {
     group = group,
     buffer = buf,
@@ -127,6 +129,12 @@ function M.start()
     page.schedule()
   end)
   on({ "BufWinEnter", "WinResized", "WinClosed", "TabEnter", "VimResume" }, page.schedule)
+  on("TermResponse", function(event)
+    local sequence = type(event.data) == "table" and event.data.sequence or ""
+    if image.lost(sequence) then
+      vim.schedule(page.draw)
+    end
+  end)
   on("VimResized", function()
     image.forget()
     page.schedule()

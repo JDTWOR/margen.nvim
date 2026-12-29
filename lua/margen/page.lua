@@ -220,7 +220,7 @@ function M.schedule()
   end)
 end
 
----El título se dibuja en grande salvo donde está el cursor, que es texto.
+---El título se dibuja en grande salvo mientras lo editas, que es texto.
 local function title_picture(page, heading)
   local rows = TITLE_ROWS[heading.level]
   if not rows then
@@ -257,6 +257,11 @@ function M.decorate(page)
   page.doc, page.lines = doc, lines
   local cursor = api.nvim_win_get_cursor(page.win)[1]
   page.cursor = cursor
+  if api.nvim_get_current_win() == page.win and api.nvim_get_mode().mode:match("^[iR]") then
+    page.reveal = cursor
+  elseif page.reveal ~= cursor then
+    page.reveal = nil
+  end
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   local function mark(line, col, opts)
     api.nvim_buf_set_extmark(buf, ns, line - 1, col, opts)
@@ -264,9 +269,9 @@ function M.decorate(page)
 
   for _, heading in ipairs(doc.headings) do
     local rows = TITLE_ROWS[heading.level]
-    local group = "MargenTitle" .. math.min(heading.level, 3)
+    local group = "MargenTitle" .. math.min(heading.level, 4)
     local length = #lines[heading.line]
-    local picture = heading.line ~= cursor and title_picture(page, heading) or nil
+    local picture = heading.line ~= page.reveal and title_picture(page, heading) or nil
     heading.picture = picture
     -- El hueco es siempre el mismo: la página no salta al pasar el cursor.
     local below = {}
@@ -572,9 +577,39 @@ function M.cursor_moved()
   if api.nvim_get_mode().mode == "n" then
     M.skip_notes(page, page.cursor)
   end
-  if api.nvim_win_get_cursor(page.win)[1] ~= page.cursor then
+  local cursor = api.nvim_win_get_cursor(page.win)
+  if cursor[1] ~= page.cursor then
+    page.col = cursor[2]
+    M.decorate(page)
+  elseif cursor[2] ~= page.col then
+    -- Moverse dentro de un título es querer editarlo: se muestra como texto.
+    page.col = cursor[2]
+    if page.reveal ~= cursor[1] then
+      page.reveal = cursor[1]
+      M.decorate(page)
+    end
+  end
+end
+
+function M.insert_enter()
+  local page = M.get()
+  if page and page.doc then
+    page.reveal = api.nvim_win_get_cursor(page.win)[1]
     M.decorate(page)
   end
+end
+
+---Al dejar de escribir, el título vuelve a verse en grande.
+function M.insert_leave()
+  vim.schedule(function()
+    local page = M.get()
+    if page and page.doc and api.nvim_get_mode().mode == "n" then
+      M.skip_notes(page, page.cursor)
+      page.reveal = nil
+      page.col = api.nvim_win_get_cursor(page.win)[2]
+      M.decorate(page)
+    end
+  end)
 end
 
 function M.changed(buf)
