@@ -96,11 +96,36 @@ local function open_side(page, direction, width)
   return win
 end
 
+---Un lado que se quedó solo, porque su hoja se cerró, pasa a ser una ventana
+---normal con el buffer que hubiera antes.
+function M.release(win)
+  vim.w[win].margen_side = nil
+  vim.schedule(function()
+    if valid(win) then
+      M.revive(win)
+    end
+  end)
+end
+
+function M.revive(win)
+  vim.wo[win].winfixwidth = false
+  vim.wo[win].winhighlight = ""
+  vim.wo[win].statusline = ""
+  local buffers = vim.tbl_filter(function(info)
+    return info.name ~= ""
+  end, vim.fn.getbufinfo({ buflisted = 1 }))
+  table.sort(buffers, function(a, b)
+    return a.lastused > b.lastused
+  end)
+  api.nvim_win_set_buf(win, buffers[1] and buffers[1].bufnr or api.nvim_create_buf(true, false))
+  M.schedule()
+end
+
 function M.close_sides(page)
   local total = valid(page.win) and M.total(page) or nil
   for _, side in ipairs({ "left", "right" }) do
-    if valid(page[side]) then
-      pcall(api.nvim_win_close, page[side], true)
+    if valid(page[side]) and not pcall(api.nvim_win_close, page[side], true) then
+      M.release(page[side])
     end
     page[side] = nil
   end

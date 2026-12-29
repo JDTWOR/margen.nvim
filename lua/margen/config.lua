@@ -11,6 +11,8 @@ M.defaults = {
   keys = {
     margin = "<Tab>", -- En modo normal: ir al margen y volver.
     margin_insert = "<M-m>", -- Lo mismo sin dejar de escribir.
+    move_down = "<M-j>", -- Mover el párrafo con sus notas.
+    move_up = "<M-k>",
     toggle = "<CR>", -- En una tarea: marcarla. En un enlace: abrirlo.
   },
 }

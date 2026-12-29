@@ -141,6 +141,28 @@ function M.attach(buf)
   map("n", keys.toggle, page.enter, "marcar la tarea o abrir el enlace")
   local list = require("margen.list")
   map("i", "<CR>", list.enter, "seguir la lista")
+  map("i", "<Tab>", function()
+    list.tab(1, "<Tab>")
+  end, "bajar de nivel en la lista")
+  map("i", "<S-Tab>", function()
+    list.tab(-1, "<S-Tab>")
+  end, "subir de nivel en la lista")
+  local paragraph = require("margen.paragraph")
+  map("n", "p", paragraph.put, "pegar tras las notas")
+  for _, key in ipairs({ "J", "gJ" }) do
+    map("n", key, function()
+      paragraph.join(key, vim.fn.line("."), math.max(2, vim.v.count1))
+    end, "unir párrafos")
+    map("x", key, function()
+      paragraph.join_visual(key)
+    end, "unir párrafos")
+  end
+  map({ "n", "i" }, keys.move_down, function()
+    paragraph.move(1)
+  end, "bajar el párrafo")
+  map({ "n", "i" }, keys.move_up, function()
+    paragraph.move(-1)
+  end, "subir el párrafo")
   map("n", "o", list.below, "seguir la lista", { expr = true })
   -- Un párrafo es una sola línea: j y k se mueven por lo que ves.
   for _, key in ipairs({ "j", "k" }) do
@@ -149,6 +171,8 @@ function M.attach(buf)
   vim.bo[buf].textwidth = 0
   vim.bo[buf].formatlistpat = [[^\s*\%(\d\+[.)]\|[-*+]\)\s\+]]
   vim.bo[buf].autoindent = true
+  vim.bo[buf].expandtab = true
+  vim.bo[buf].shiftwidth = 2
   -- Las listas las sigue `margen.list`, que también entiende tareas y números.
   vim.bo[buf].comments = ""
   pcall(vim.treesitter.start, buf, "markdown")
@@ -175,6 +199,7 @@ function M.attach(buf)
       vim.fn.mkdir(vim.fs.dirname(vim.fn.fnamemodify(event.match, ":p")), "p")
     end,
   })
+  api.nvim_create_autocmd("TextYankPost", { group = group, buffer = buf, callback = paragraph.yanked })
   api.nvim_create_autocmd("BufWritePost", {
     group = group,
     buffer = buf,

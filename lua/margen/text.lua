@@ -33,6 +33,8 @@ function M.parse(lines)
       note = nil
       if line:match("%S") then
         anchor = i
+      elseif i > 1 and M.note(lines[i + 1] or "") and not lines[i - 1]:match("%S") then
+        anchor = i -- Un párrafo que acabas de vaciar conserva su nota.
       end
       local hashes, text = line:match("^(#+)%s+(.-)%s*$")
       if hashes and #hashes <= 6 and text ~= "" then
