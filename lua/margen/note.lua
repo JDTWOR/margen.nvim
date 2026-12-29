@@ -214,6 +214,9 @@ function M.open()
     vim.keymap.set("n", key, close, { buffer = buf, nowait = true, desc = "Margen: volver al texto" })
   end
   vim.keymap.set({ "n", "i" }, keys.margin_insert, close, { buffer = buf, desc = "Margen: volver al texto" })
+  vim.keymap.set({ "n", "i" }, keys.paste, function()
+    require("margen").commands.pegar()
+  end, { buffer = buf, desc = "Margen: pegar una captura" })
   note.events = api.nvim_create_augroup("margen.note." .. buf, {})
   api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP" }, {
     group = note.events,

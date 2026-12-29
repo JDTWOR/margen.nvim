@@ -520,6 +520,65 @@ test("tablas, líneas y marcas se leen fuera del código", function()
   eq(nil, markdown.align_table(rows, 5))
 end)
 
+test("pegar guarda la captura y la pone bajo el párrafo", function()
+  local dir = vault_with({ ["a.margen"] = { "Uno.", ">> n", "Dos." } })
+  vim.cmd.edit(dir .. "/a.margen")
+  settle()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  local clipboard = require("margen.clipboard")
+  local image = clipboard.image
+  clipboard.image = function()
+    return "\137PNG prueba"
+  end
+  require("margen").commands.pegar()
+  require("margen").commands.pegar()
+  clipboard.image = image
+  local lines = buffer()
+  eq({ "Uno.", ">> n", "" }, vim.list_slice(lines, 1, 3))
+  local name = assert(lines[4]:match("^!%[%[(captura%-.-%.png)%]%]$"))
+  eq(dir .. "/img/" .. name, vault.resolve(name, dir .. "/a.margen"))
+  assert(lines[6]:match("^!%[%[captura") and lines[6] ~= lines[4])
+  eq("Dos.", lines[8])
+  vim.cmd("silent write")
+end)
+
+test("el PDF lleva cada nota junto a su párrafo y escapa el texto", function()
+  local export = require("margen.export")
+  local html = export.html({
+    "# T & <b>",
+    "",
+    "Uno **dos** [web](https://e.com/?a=1&b=2) <script>.",
+    ">> nota <i>",
+    "",
+    "- [x] hecho",
+    ">> al punto",
+    "- otro",
+    "",
+    "```lua",
+    ">> código",
+    "```",
+    "> cita",
+    "> sigue",
+    "| a | b |",
+    "| - | - |",
+    "| 1 | 2 |",
+    "",
+    "---",
+  }, tmp .. "/x.margen")
+  local function has(part)
+    assert(html:find(part, 1, true), part .. "\n" .. html)
+  end
+  has("<h1>T &amp; &lt;b&gt;</h1>")
+  has(
+    'Uno <strong>dos</strong> <a class="link" href="https://e.com/?a=1&amp;b=2">web</a> &lt;script&gt;.</p></div><aside><div>nota &lt;i&gt;</div></aside>'
+  )
+  has('<span class="done">hecho</span></div></div><aside><div>al punto</div></aside>')
+  has("<pre>&gt;&gt; código</pre>")
+  has("<blockquote>cita<br>sigue</blockquote>")
+  has("<tr><td>1</td><td>2</td></tr>")
+  has("<hr>")
+end)
+
 vim.fn.delete(tmp, "rf")
 print(("%d bien, %d mal"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

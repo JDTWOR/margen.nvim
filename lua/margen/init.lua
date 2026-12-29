@@ -95,6 +95,18 @@ M.commands = {
   recuperar = function()
     require("margen.history").pick_deleted()
   end,
+  pegar = function()
+    -- Desde el margen, la hoja es la que lo contiene.
+    local sheet = api.nvim_buf_get_name(0):gsub("^margen%-nota://%d+/", "")
+    require("margen.clipboard").paste(sheet)
+  end,
+  pdf = function()
+    vim.notify("Creando el PDF…")
+    require("margen.export").pdf(api.nvim_get_current_buf(), function(path)
+      vim.notify("PDF listo: " .. vim.fn.fnamemodify(path, ":~"))
+      vim.ui.open(path)
+    end)
+  end,
   nota = function()
     require("margen.note").open()
   end,
@@ -110,7 +122,7 @@ function M.command(input)
     return vim.notify("margen: no conozco " .. name, vim.log.levels.WARN)
   end
   -- Desde el margen, estas órdenes hablan de la hoja.
-  if vim.tbl_contains({ "enlaces", "renombrar", "foco", "historial" }, name) then
+  if vim.tbl_contains({ "enlaces", "renombrar", "foco", "historial", "pdf" }, name) then
     require("margen.note").leave()
   end
   action(args)
@@ -163,6 +175,7 @@ function M.attach(buf)
       paragraph.join_visual(key)
     end, "unir párrafos")
   end
+  map({ "n", "i" }, keys.paste, M.commands.pegar, "pegar una captura")
   map({ "n", "i" }, keys.move_down, function()
     paragraph.move(1)
   end, "bajar el párrafo")

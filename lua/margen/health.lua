@@ -27,6 +27,14 @@ function M.check()
   else
     health.info("Esta terminal no muestra imágenes: los títulos se ven en texto")
   end
+  if require("margen.export").browser() then
+    health.ok("Navegador para `:Margen pdf`")
+  else
+    health.info("Sin Chromium ni Chrome no funciona `:Margen pdf`")
+  end
+  if vim.fn.executable("git") == 0 then
+    health.info("Sin git no hay historial")
+  end
   if require("margen.config").options.vault then
     health.ok("Tus hojas: " .. require("margen.vault").root())
   else

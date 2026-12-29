@@ -14,6 +14,7 @@ M.defaults = {
     margin_insert = "<M-m>", -- Lo mismo sin dejar de escribir.
     move_down = "<M-j>", -- Mover el párrafo con sus notas.
     move_up = "<M-k>",
+    paste = "<M-p>", -- Pegar la imagen del portapapeles.
     toggle = "<CR>", -- En una tarea: marcarla. En un enlace: abrirlo.
   },
 }

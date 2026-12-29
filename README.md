@@ -15,7 +15,8 @@ Una hoja para escribir y un margen para pensar, dentro de Neovim.
 
 - **Es tu buffer de siempre.** Texto centrado, sin cajas ni modos nuevos. Deshacer, `:w` y tus motions funcionan igual.
 - **Títulos con letra de libro.** Son grandes de verdad y vuelven a ser texto mientras los editas. Cada nivel toma un color distinto de tu tema.
-- **El margen acompaña.** Notas, imágenes y un trozo de la hoja enlazada, a la altura del párrafo.
+- **El margen acompaña.** Notas, imágenes y un trozo de la hoja enlazada, a la altura del párrafo. Si mueves, copias o borras un párrafo, sus notas van con él.
+- **Se lee como un libro.** Tablas alineadas, imágenes en el texto, citas y listas, sin tocar lo que hay en el archivo.
 - **Los símbolos desaparecen** salvo en la línea que estás escribiendo.
 
 - **Las hojas se conocen.** Escribe `[[` y se completan; junto al título ves cuáles enlazan aquí.
@@ -23,13 +24,13 @@ Una hoja para escribir y un margen para pensar, dentro de Neovim.
 
 ## Instalación
 
-Necesita Neovim 0.12+. Los títulos grandes y las imágenes piden ImageMagick 7 y una terminal con el protocolo gráfico de kitty; sin ellos se ven en texto. Buscar usa ripgrep. `:checkhealth margen` dice qué falta.
+Necesita Neovim 0.12+. Los títulos grandes y las imágenes piden ImageMagick 7 y una terminal con el protocolo gráfico de kitty; sin ellos se ven en texto. Buscar usa ripgrep; las capturas, wl-clipboard o xclip; el PDF, Chromium o Chrome. `:checkhealth margen` dice qué falta.
 
 ```lua
 {
   "JDTWOR/margen.nvim",
   lazy = false,
-  opts = { vault = "~/Documents/Margen" },
+  opts = { vault = "~/Documents/Margen", history = true },
   keys = {
     { "<leader>mm", "<cmd>Margen notas<cr>", desc = "Hojas" },
     { "<leader>mn", "<cmd>Margen nueva<cr>", desc = "Hoja nueva" },
@@ -77,6 +78,9 @@ Cada párrafo es una sola línea; la hoja la ajusta al ancho.
 | `gd` | Abrir el enlace `[[hoja]]` o `[[hoja#título]]`, o crear la hoja |
 | `Enter` | En una tarea, marcarla. En un enlace, abrirlo |
 | `Enter` y `o` en una lista | Seguirla. En un punto vacío, `Enter` la termina |
+| `Tab` y `S-Tab` al escribir en una lista | Bajar y subir de nivel |
+| `Alt-j` y `Alt-k` | Mover el párrafo con sus notas |
+| `Alt-p` | Pegar la imagen del portapapeles; se guarda en `img/` |
 
 También responden las teclas de LSP que ya uses para títulos (`gO`) y referencias (`grr`).
 
@@ -91,19 +95,34 @@ También responden las teclas de LSP que ya uses para títulos (`gO`) y referenc
 | `:Margen buscar {texto}` | Buscar en todas las hojas |
 | `:Margen enlaces` | Hojas que enlazan a esta |
 | `:Margen renombrar {nombre}` | Cambiar el nombre de la hoja y los enlaces que apuntan a ella |
-| `:Margen nota`, `:Margen foco` | Escribir al lado, atenuar el resto |
+| `:Margen historial` | Volver a una versión anterior de la hoja |
+| `:Margen recuperar` | Traer de vuelta una hoja borrada |
+| `:Margen pdf` | Crear un PDF junto a la hoja, con sus notas al margen |
+| `:Margen pegar`, `:Margen nota`, `:Margen foco` | Pegar una imagen, escribir al lado, atenuar el resto |
+
+## Historial
+
+Con `history = true`, las versiones de tus hojas se guardan en un repositorio git dentro de `vault`: un minuto después del último cambio y al salir. Es local y nunca se envía a ningún sitio. Si `vault` ya es un repositorio, se usa ese; si está dentro de otro, no se toca.
 
 ## Configuración
 
 ```lua
 require("margen").setup({
   vault = nil,
+  history = false,
   daily = { folder = "diario" },
   page = { width = 66 },
   margin = { width = 34 },
   title = { font = "Noto Serif Display", weight = "bold" },
   images = { enabled = "auto", max_rows = 12 },
-  keys = { margin = "<Tab>", margin_insert = "<M-m>", toggle = "<CR>" },
+  keys = {
+    margin = "<Tab>",
+    margin_insert = "<M-m>",
+    move_down = "<M-j>",
+    move_up = "<M-k>",
+    paste = "<M-p>",
+    toggle = "<CR>",
+  },
 })
 ```
 
@@ -115,5 +134,7 @@ vim.api.nvim_set_hl(0, "MargenTitle1", { fg = "#b57bff", bold = true })
 
 ## Límites
 
+- `"_dd` borra el párrafo pero deja su nota: Neovim no avisa de lo que va al registro vacío.
+- Una tabla más ancha que la hoja se ve sin alinear.
 - En ventanas estrechas las notas van debajo del párrafo, sin imágenes.
 - Neovim ajusta las líneas contando los símbolos ocultos: una línea con un enlace largo puede quedar más corta.
